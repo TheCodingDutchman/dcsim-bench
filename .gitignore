@@ -1,0 +1,9 @@
+.direnv
+.idea
+.mvn
+target
+output/jfr/eu.*
+output/logs/*.txt
+output/*
+!output/jfr
+!output/logs
