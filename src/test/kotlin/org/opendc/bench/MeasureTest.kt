@@ -29,7 +29,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Grid
-import org.opendc.bench.grid.GridTrace
+import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.StubRun
@@ -45,16 +45,10 @@ class MeasureTest {
     @TempDir
     lateinit var dir: Path
 
-    private fun grid(hosts: List<Int>) =
-        Grid(
-            traces = listOf(GridTrace(name = "bb", path = "bitbrains-small", hosts = hosts)),
-            exportIntervalMinutes = emptyList(),
-            tables = emptyList(),
-            sampleFractions = emptyList(),
-            collectors = emptyList(),
-            heapFactors = emptyList(),
-            measureHeapMb = 256,
-        )
+    private fun grid(
+        hosts: List<Int>,
+        maxHeapMb: List<Int> = listOf(256),
+    ) = Grid(workloads = listOf(GridWorkload(name = "bb", path = "bitbrains-small")), hosts = hosts, maxHeapMb = maxHeapMb)
 
     private fun job(
         grid: Grid,
@@ -133,6 +127,21 @@ class MeasureTest {
     }
 
     @Test
+    fun `two axes give a row per combination, flagged on the first host count at either heap`() {
+        val grid = grid(hosts = listOf(8, 16), maxHeapMb = listOf(256, 128))
+
+        assertEquals(4, measure(job(grid)))
+
+        val lines = Files.readAllLines(dir.resolve("out/measurements.csv"))
+        val rows = lines.drop(1).map { lines.first().split(',').zip(it.split(',')).toMap() }
+        assertEquals(grid.points().map { it.id }.toSet(), rows.map { it.getValue("point") }.toSet())
+        assertEquals(
+            mapOf(("8" to "256") to "true", ("8" to "128") to "true", ("16" to "256") to "false", ("16" to "128") to "false"),
+            rows.associate { (it.getValue("hosts") to it.getValue("heap_mb")) to it.getValue("reference") },
+        )
+    }
+
+    @Test
     fun `only restricts to the named ids`() {
         val grid = grid(hosts = listOf(8, 16))
         val first = grid.points().first().id
@@ -151,9 +160,9 @@ class MeasureTest {
 
     @Test
     fun `an unreadable trace is reported before anything runs`() {
-        val traces = listOf(GridTrace(name = "missing", path = "nowhere", hosts = listOf(8)))
+        val workloads = listOf(GridWorkload(name = "missing", path = "nowhere"))
 
-        val inventory = inventory(traces, dir)
+        val inventory = inventory(workloads, dir)
 
         assertTrue(inventory is Inventory.Broken, "$inventory")
         assertEquals("missing", (inventory as Inventory.Broken).trace)

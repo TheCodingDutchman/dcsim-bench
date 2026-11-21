@@ -24,7 +24,6 @@ package org.opendc.bench.launch
 
 import org.opendc.bench.grid.Collector
 import org.opendc.bench.grid.GridPoint
-import org.opendc.bench.grid.heapMb
 import org.opendc.bench.grid.scenario
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.probe.ProcSampler
@@ -91,17 +90,13 @@ fun runPoint(
     log: Path,
     runMain: String = RUN_MAIN,
     env: Map<String, String> = emptyMap(),
-    heapOverrideMb: Int? = null,
 ): Measurement {
     val workspace = prepareWorkspace(point.scenario(), tracesRoot, workDir)
 
     try {
-        val predicted = shippedPrediction(point, shape)
-        val heap = heapOverrideMb ?: heapMb(point.heap, predicted.peakMemoryMb)
-        val stem = if (heapOverrideMb != null) "${point.id}-${heap}MB-$repeat" else "${point.id}-$repeat"
         val command =
             runCommand(
-                heapMb = heap,
+                heapMb = point.maxHeapMb,
                 collector = point.collector,
                 recording = recordingFlags(workspace.recording, workspace.recordingRepository, settings.histogram),
                 classpath = System.getProperty("java.class.path"),
@@ -134,8 +129,7 @@ fun runPoint(
                     repeat = repeat,
                     shape = shape,
                     activeProcessors = Runtime.getRuntime().availableProcessors(),
-                    heapMb = heap,
-                    predicted = predicted,
+                    predicted = shippedPrediction(point, shape),
                     exitCode = process.exitValue(),
                     end = runEnd(finished, process.exitValue(), workspace.simulated),
                     wallSeconds = wallSeconds,
@@ -143,7 +137,6 @@ fun runPoint(
                     peak = peakReport(workspace.peakMemory),
                     recording = readRecording(workspace.recording, workspace.recordingRepository, startedAt),
                     outputBytes = bytesUnder(workspace.outputDir),
-                    stem = stem,
                 )
 
             keep(settings.recordings, workspace.recording, measurement.stem)

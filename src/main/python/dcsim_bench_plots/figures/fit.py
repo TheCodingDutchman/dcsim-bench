@@ -28,19 +28,19 @@ PANELS = (("predicted_heap", "measured_heap", "heap [MB]"), ("predicted_seconds"
 def predicted_and_measured(frame: pd.DataFrame) -> pd.DataFrame:
     """Each run of a whole trace that finished or was killed at the limit: its predicted and measured seconds.
 
-    The heap columns are filled only where the run finished and its heap was not capped.
+    The heap columns are filled only where the run finished under the largest heap of its trace.
     """
     runs = frame[frame["exit_reason"].isin([FINISHED, KILLED]) & (frame["sample_fraction"] == WHOLE_TRACE)]
     finished = runs["exit_reason"] == FINISHED
-    uncapped = finished & runs["heap_factor"].isna()
+    heap_measured = finished & runs["uncapped"]
 
     return pd.DataFrame(
         {
             "trace": runs["trace"].to_numpy(),
             "point": runs["point"].to_numpy(),
             "finished": finished.to_numpy(),
-            "predicted_heap": runs["predicted_heap_mb"].where(uncapped).to_numpy(),
-            "measured_heap": runs["heap_after_gc_peak_mb"].where(uncapped).to_numpy(),
+            "predicted_heap": runs["predicted_heap_mb"].where(heap_measured).to_numpy(),
+            "measured_heap": runs["heap_after_gc_peak_mb"].where(heap_measured).to_numpy(),
             "predicted_seconds": runs["predicted_seconds"].to_numpy(),
             "measured_seconds": runs["wall_s"].to_numpy(),
         }

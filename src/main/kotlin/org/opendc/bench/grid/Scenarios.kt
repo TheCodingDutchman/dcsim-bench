@@ -25,9 +25,8 @@ package org.opendc.bench.grid
 import org.opendc.sdk.model.dsl.ghz
 import org.opendc.sdk.model.dsl.gib
 import org.opendc.sdk.model.dsl.minutes
-import org.opendc.sdk.model.scenario.ScenarioSpec
+import org.opendc.sdk.model.experiment.ScenarioSpec
 import org.opendc.sdk.model.resource.UriReference
-import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.telemetry.ExportSpec
 import org.opendc.sdk.model.topology.ClusterSpec
 import org.opendc.sdk.model.topology.CpuSpec
@@ -45,28 +44,31 @@ private const val MEMORY_GIB = 128
 
 /**
  * The scenario a point runs: one cluster of identical hosts, the point's trace, loader, sampling
- * and export settings, the default scheduler, and nothing else that could move the cost. It runs
- * once, from seed zero, as scenario zero.
+ * and export settings, its allocation policy, failure model and checkpoint model, and nothing else
+ * that could move the cost. It runs once, from seed zero, as scenario zero.
  */
 fun GridPoint.scenario(): ScenarioSpec =
     ScenarioSpec(
         topology = topology(hosts),
         workload = workload(),
-        allocationPolicy = PrefabAllocationPolicySpec(),
+        allocationPolicy = allocationPolicy.spec,
         exportModel =
             ExportSpec(
                 exportInterval = exportIntervalMinutes.minutes,
                 printFrequency = null,
                 filesToExport = tables.files,
             ),
-        seed = 0,
+        failureModel = failureModel.spec,
+        checkpointModel = checkpointModel.spec,
+        runs = 1,
+        initialSeed = 0,
         id = 0,
     )
 
 /** The trace's path is resolved under the traces root of the run. */
 private fun GridPoint.workload(): WorkloadSpec {
-    val source = UriReference(trace.path)
-    return if (trace.efficient) {
+    val source = UriReference(workload.path)
+    return if (workload.efficient) {
         EfficientTraceWorkloadSpec(source = source, sampleFraction = sampleFraction)
     } else {
         TraceWorkloadSpec(source = source, sampleFraction = sampleFraction)

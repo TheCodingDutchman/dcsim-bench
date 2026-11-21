@@ -22,7 +22,6 @@
 
 package org.opendc.bench.report
 
-import org.opendc.bench.grid.HeapChoice
 import org.opendc.bench.probe.CodeComponent
 import org.opendc.bench.probe.RecordingReading
 import org.opendc.bench.probe.RecordingSummary
@@ -56,12 +55,13 @@ private const val SECONDS_PER_MINUTE = 60
 object OutputFiles {
     val COLUMNS =
         listOf(
-            "point", "repeat", "trace", "tasks", "fragments", "span_s", "hosts", "export_interval_s", "tables",
-            "sample_fraction", "loader", "active_processors", "collector", "heap_mb", "heap_factor",
-            "predicted_heap_mb", "predicted_seconds", "exit_code", "exit_reason", "wall_s", "simulate_s",
-            "cpu_total_s", "cpu_simulation_s", "cpu_writer_s", "cpu_gc_s", "cpu_jit_s", "cpu_other_s", "rss_peak_mb",
-            "vm_hwm_mb", "heap_peak_used_mb", "heap_after_gc_peak_mb", "gc_pause_s", "gc_count", "output_bytes",
-            "java_loading_share", "java_simulating_share", "java_exporting_share", "java_other_share",
+            "point", "repeat", "reference", "trace", "tasks", "fragments", "span_s", "hosts", "allocation_policy",
+            "failure_model", "checkpoint_model", "export_interval_s", "tables", "sample_fraction", "loader",
+            "active_processors", "collector", "heap_mb", "predicted_heap_mb", "predicted_seconds", "exit_code",
+            "exit_reason", "wall_s", "simulate_s", "cpu_total_s", "cpu_simulation_s", "cpu_writer_s", "cpu_gc_s",
+            "cpu_jit_s", "cpu_other_s", "rss_peak_mb", "vm_hwm_mb", "heap_peak_used_mb", "heap_after_gc_peak_mb",
+            "gc_pause_s", "gc_count", "output_bytes", "java_loading_share", "java_simulating_share",
+            "java_exporting_share", "java_other_share",
         )
 
     val HEADER = COLUMNS.joinToString(",")
@@ -210,19 +210,22 @@ object OutputFiles {
         listOf(
             m.point.id,
             m.repeat.toString(),
-            m.point.trace.name,
+            m.point.reference.toString(),
+            m.point.workload.name,
             m.shape.tasks.toString(),
             m.shape.fragments.toString(),
             m.shape.spanSeconds.cell(),
             m.point.hosts.toString(),
+            m.point.allocationPolicy.name,
+            m.point.failureModel.name,
+            m.point.checkpointModel.name,
             (m.point.exportIntervalMinutes * SECONDS_PER_MINUTE).toString(),
             m.point.tables.name,
             m.point.sampleFraction.cell(),
-            if (m.point.trace.efficient) "efficient-trace" else "trace",
+            if (m.point.workload.efficient) "efficient-trace" else "trace",
             m.activeProcessors.toString(),
             m.point.collector.name,
-            m.heapMb.toString(),
-            heapFactorCell(m.point.heap),
+            m.point.maxHeapMb.toString(),
             m.predicted.peakMemoryMb.cell(),
             m.predicted.cpuSeconds.cell(),
             m.exitCode.toString(),
@@ -235,12 +238,6 @@ object OutputFiles {
             gcCells(m.recording) +
             m.outputBytes.toString() +
             javaShareCells(m.recording)
-
-    private fun heapFactorCell(choice: HeapChoice): String =
-        when (choice) {
-            is HeapChoice.Measure -> ""
-            is HeapChoice.Factor -> choice.factor.cell()
-        }
 
     private fun simulateCell(end: RunEnd): String =
         when (end) {

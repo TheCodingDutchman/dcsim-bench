@@ -9,7 +9,7 @@ from string import ascii_uppercase
 import pandas as pd
 
 from .. import style
-from ..data import FINISHED, Dataset, base_points
+from ..data import FINISHED, Dataset, reference_points
 
 NAME = "timeline"
 
@@ -18,20 +18,20 @@ HEAP = "heap_after_gc"
 COLUMNS = 3
 
 
-def base_timelines(data: Dataset) -> dict[str, pd.DataFrame]:
-    """The timeline of each trace's base point, when the profiler wrote one."""
-    base = base_points(data.measurements)
+def reference_timelines(data: Dataset) -> dict[str, pd.DataFrame]:
+    """The timeline of each trace's reference point, when the profiler wrote one."""
+    reference = reference_points(data.measurements)
     return {
         row.trace: data.timelines[f"{row.point}-{row.repeat}"]
-        for row in base.itertuples()
+        for row in reference.itertuples()
         if f"{row.point}-{row.repeat}" in data.timelines
     }
 
 
-def killed_bases(data: Dataset) -> set[str]:
-    """The traces whose base run did not finish, so their timeline stops where the run was killed."""
-    base = base_points(data.measurements)
-    return set(base.loc[base["exit_reason"] != FINISHED, "trace"])
+def killed_references(data: Dataset) -> set[str]:
+    """The traces whose reference run did not finish, so their timeline stops where the run was killed."""
+    reference = reference_points(data.measurements)
+    return set(reference.loc[reference["exit_reason"] != FINISHED, "trace"])
 
 
 def without_exit_sample(series: pd.DataFrame) -> pd.DataFrame:
@@ -41,13 +41,13 @@ def without_exit_sample(series: pd.DataFrame) -> pd.DataFrame:
 
 
 def render(data: Dataset, out: Path) -> Path | None:
-    series = base_timelines(data)
+    series = reference_timelines(data)
     if not series:
         return None
 
     traces = [trace for trace in style.trace_order(data.measurements) if trace in series]
     colors = style.trace_colors(style.trace_order(data.measurements))
-    killed = killed_bases(data)
+    killed = killed_references(data)
 
     ncols = min(COLUMNS, len(traces))
     nrows = ceil(len(traces) / ncols)

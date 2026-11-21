@@ -19,7 +19,8 @@ To draw the figures, run `./gradlew plots`, as described in
 | `export` | The time and the output size for each export setting, from no export to all tables every minute. |
 | `throughput` | The simulated days and the fragments that a run handles in one second, with and without export. |
 | `topology` | The time of a run for each number of hosts. |
-| `footprint` | The resident memory of a run divided by its heap use, for each garbage collector. |
+| `footprint` | The resident memory of a run divided by its heap use, for each garbage collector that the grid names. |
+| `heap` | The garbage collection pause time and the wall time of a run for each maximum heap size, for each trace. |
 | `timeline` | The resident memory and the heap use over the time of one run, for each trace. |
 | `composition` | The kinds of objects that fill the heap, for each trace. This figure needs runs that were measured with `--histogram`. |
 
@@ -27,27 +28,62 @@ A figure that has no data is skipped.
 
 ## Which runs a figure uses
 
-Most figures compare the base point of a trace with the points that change one setting.
-The [grid file](grid.md#points) page explains base points.
+A grid can have many [points](grid.md#points) for one trace.
+A figure does not draw all of them.
+
+Most figures start from the [reference point](grid.md#the-reference-point) of each trace.
+Among the points of a trace, it is the one with the first value on every axis other than the
+heap, and with the largest heap.
+
+A figure about one axis of the grid adds the points that differ from the reference point on
+that axis only.
+All other points of the grid stay out of the figure.
+
+| Figures | Runs |
+|---|---|
+| `cores`, `timeline`, `composition` | The reference point of each trace. |
+| `components`, `throughput` | The reference point, and the same point with other output tables. Only the runs with all tables or with no tables are drawn. |
+| `sampling` | The reference point, and the same point with other sample fractions. |
+| `export` | The reference point, and the same point with other export intervals or other output tables. |
+| `topology` | The reference point, and the same point with other numbers of hosts. |
+| `footprint` | The reference point, and the same point with other garbage collectors. A run with the collector `DEFAULT` is not drawn, because the JVM then chooses one of the others. |
+| `heap` | The reference point, and the same point with other heap sizes. |
+| `fit` | Every run on a whole trace. For memory, only the runs with the largest heap of their trace. |
+| `headroom` | The runs with the `SERIAL` collector and the largest heap of their trace. |
+
+If an axis has one value in the grid, a figure about that axis has nothing to compare:
+
+- `sampling` and `heap` are skipped.
+- The other figures about an axis show only the reference point of each trace.
+- A figure that does not draw the reference point is skipped too.
+  An example is `footprint` in a grid that leaves out `collectors`: the reference point then
+  has the collector `DEFAULT`.
+
+A grid with many traces and one value on every other axis still gets the figures that compare
+traces.
+
+## Runs that did not finish
 
 Some runs do not finish: dcsim-bench stops a run at the time limit, and a run can fail.
 The figures handle such runs as follows:
 
-- `fit`, `export` and `topology` draw a run that was stopped at the time limit as a hollow mark
-  at the limit.
+- `fit`, `export`, `topology` and `heap` draw a run that was stopped at the time limit as a
+  hollow mark at the limit.
   The real value lies somewhere beyond the mark.
-- `timeline` and `composition` show what the base run of a trace recorded, even if that run did
-  not finish.
+- `heap` also marks a run that ran out of memory.
+- `timeline` and `composition` show what the run of the reference point recorded, even if that
+  run did not finish.
   `timeline` then adds "(killed)" to the name of the trace.
 - Apart from that, the figures use finished runs only.
-  `cores` and `sampling` need the base run of a trace, so they leave out a trace whose base run
-  did not finish.
+  `cores` and `sampling` need the run of the reference point, so they leave out a trace whose
+  reference point did not finish.
 
-## Axes
+## Scales
 
-Most axes are linear with evenly spaced ticks.
-`fit` and `throughput` use logarithmic axes with one label for each power of ten, because their
+Most scales are linear with evenly spaced ticks.
+`fit` and `throughput` use logarithmic scales with one label for each power of ten, because their
 values differ by orders of magnitude.
+`heap` spaces its heap sizes logarithmically and labels each one.
 
 ## Add or change a figure
 

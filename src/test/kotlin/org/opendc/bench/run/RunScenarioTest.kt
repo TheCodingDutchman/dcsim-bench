@@ -28,13 +28,19 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import org.opendc.bench.Fixtures
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.dsl.ghz
 import org.opendc.sdk.model.dsl.gib
+import org.opendc.sdk.model.dsl.hours
 import org.opendc.sdk.model.dsl.mhz
 import org.opendc.sdk.model.dsl.mib
 import org.opendc.sdk.model.dsl.minutes
 import org.opendc.sdk.model.dsl.ms
 import org.opendc.sdk.model.dsl.scenario
 import org.opendc.sdk.model.experiment.ScenarioSpec
+import org.opendc.sdk.model.failure.FailurePrefabSpec
+import org.opendc.sdk.model.failure.PrefabFailureSpec
 import org.opendc.sdk.model.resource.UriReference
 import org.opendc.sdk.model.serialization.SdkJson
 import org.opendc.sdk.model.telemetry.ExportSpec
@@ -87,9 +93,32 @@ class RunScenarioTest {
             id = 0
         }
 
-    private fun request(scenario: ScenarioSpec): Path {
+    /** A public trace on eight of the hosts a grid generates, where failures and checkpoints have work to act on. */
+    private val failingTrace: ScenarioSpec =
+        scenario {
+            topology {
+                datacenter {
+                    cluster(name = "C01") {
+                        host(count = 8) {
+                            cpu(coreCount = 16, coreSpeed = 2.ghz)
+                            memory(size = 128.gib)
+                        }
+                    }
+                }
+            }
+            workload(TraceWorkloadSpec(source = UriReference("bitbrains-small")))
+            exportModel = ExportSpec(exportInterval = 5.minutes, printFrequency = null, filesToExport = listOf(OutputFileSpec.HOST))
+            failureModel = PrefabFailureSpec(FailurePrefabSpec.G5k06Exp)
+            checkpointModel = CheckpointModelSpec(interval = 1.hours, duration = 5.minutes)
+            id = 0
+        }
+
+    private fun request(
+        scenario: ScenarioSpec,
+        inputs: Path = dir,
+    ): Path {
         val file = dir.resolve(REQUEST_FILE)
-        Files.writeString(file, SdkJson.json.encodeToString(RunRequest.serializer(), RunRequest(scenario, inputs = dir.toString())))
+        Files.writeString(file, SdkJson.json.encodeToString(RunRequest.serializer(), RunRequest(scenario, inputs = inputs.toString())))
         return file
     }
 
@@ -108,6 +137,16 @@ class RunScenarioTest {
 
         val simulated = SdkJson.json.decodeFromString(Simulated.serializer(), Files.readString(dir.resolve(SIMULATED_FILE)))
         assertTrue(simulated.seconds > 0.0, simulated.toString())
+        val host = dir.resolve(OUTPUT_DIR).resolve("raw-output/0/seed=0/host.parquet")
+        assertTrue(Files.size(host) > 0, host.toString())
+        assertPeakReported()
+    }
+
+    @Test
+    fun `a trace under a prefab failure model and a checkpoint model simulates to its end`() {
+        assertEquals(EXIT_OK, runScenario(request(failingTrace, inputs = Fixtures.TRACES)))
+
+        assertTrue(Files.exists(dir.resolve(SIMULATED_FILE)), "the run returned from simulate()")
         val host = dir.resolve(OUTPUT_DIR).resolve("raw-output/0/seed=0/host.parquet")
         assertTrue(Files.size(host) > 0, host.toString())
         assertPeakReported()

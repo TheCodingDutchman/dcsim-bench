@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .. import style
-from ..data import FINISHED, Dataset, base_points
+from ..data import FINISHED, Dataset, reference_points
 
 NAME = "cores"
 
@@ -22,14 +22,15 @@ GROUPS = (
 
 
 def cores_by_group(frame: pd.DataFrame) -> pd.DataFrame:
-    """Per trace at its base point, each thread group's CPU seconds over the wall seconds, in cores."""
-    base = base_points(frame)
-    base = base[(base["exit_reason"] == FINISHED) & base["cpu_total_s"].notna()].set_index("trace")
+    """Per trace at its reference point, each thread group's CPU seconds over the wall seconds, in cores."""
+    reference = reference_points(frame)
+    measured = (reference["exit_reason"] == FINISHED) & reference["cpu_total_s"].notna()
+    reference = reference[measured].set_index("trace")
 
     columns = [column for column, _, _ in GROUPS]
-    table = base[columns].div(base["wall_s"], axis=0)
+    table = reference[columns].div(reference["wall_s"], axis=0)
 
-    return table.loc[[trace for trace in style.trace_order(base.reset_index()) if trace in table.index]]
+    return table.loc[[trace for trace in style.trace_order(reference.reset_index()) if trace in table.index]]
 
 
 def render(data: Dataset, out: Path) -> Path | None:

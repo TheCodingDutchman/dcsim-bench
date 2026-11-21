@@ -23,6 +23,7 @@
 package org.opendc.bench.grid
 
 import org.opendc.bench.trace.TraceShape
+import org.opendc.sdk.model.failure.NoFailureSpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
 
 private const val BASE_MEMORY_MB = 80.0
@@ -36,6 +37,8 @@ private const val SIMULATE_SECONDS_PER_MILLION_FRAGMENTS = 1.6
 private const val SECONDS_PER_MILLION_TASKS = 1800.0
 
 private const val EXPORT_COST_PER_HOST = 0.005
+private const val FAILURE_OVERHEAD = 0.25
+private const val CHECKPOINT_OVERHEAD = 0.15
 
 /** The export interval the per-host export term was set against, the SDK's default when the model shipped. */
 private const val DEFAULT_EXPORT_INTERVAL_MS = 300_000L
@@ -71,7 +74,7 @@ fun shippedPrediction(
             SIMULATE_SECONDS_PER_MILLION_FRAGMENTS * fragments * sampled +
             SECONDS_PER_MILLION_TASKS * tasks * sampled
 
-    return Prediction(peakMemoryMb = memory, cpuSeconds = seconds * exportMultiplier(point))
+    return Prediction(peakMemoryMb = memory, cpuSeconds = seconds * exportMultiplier(point) * modelMultiplier(point))
 }
 
 /** How much writing the host table slows the run. Halving the export interval doubles the term. */
@@ -82,4 +85,11 @@ private fun exportMultiplier(point: GridPoint): Double {
 
     val intervalMs = (point.exportIntervalMinutes * MS_PER_MINUTE).coerceAtLeast(1L)
     return 1.0 + EXPORT_COST_PER_HOST * point.hosts * (DEFAULT_EXPORT_INTERVAL_MS.toDouble() / intervalMs)
+}
+
+/** What injecting failures and checkpointing add, each as a fraction of the run. */
+private fun modelMultiplier(point: GridPoint): Double {
+    val failures = if (point.failureModel.spec == NoFailureSpec) 0.0 else FAILURE_OVERHEAD
+    val checkpoints = if (point.checkpointModel.spec == null) 0.0 else CHECKPOINT_OVERHEAD
+    return 1.0 + failures + checkpoints
 }

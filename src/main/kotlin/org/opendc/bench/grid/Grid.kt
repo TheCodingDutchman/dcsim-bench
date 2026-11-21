@@ -23,60 +23,109 @@
 package org.opendc.bench.grid
 
 import kotlinx.serialization.Serializable
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.failure.FailureModelSpec
+import org.opendc.sdk.model.failure.NoFailureSpec
+import org.opendc.sdk.model.scheduler.AllocationPolicySpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
-import kotlin.math.ceil
-
-/** The SDK's default export interval, which every base point runs at. */
-const val BASE_INTERVAL_MINUTES = 5
-
-/** The smallest heap a run is started with, whatever a prediction says. */
-const val MIN_HEAP_MB = 64
 
 /**
- * What to measure: the traces, each with the host counts to try, and the settings varied one at a
- * time around each trace's base point.
+ * What to measure: ten axes, each a list of values, and one point for every combination of them.
  *
- * @property measureHeapMb The heap a point runs under when it is there to measure need, not to test a grant.
+ * A workload runs on its own host counts when it has them, and on [hosts] otherwise. No host count
+ * is too small for a workload: too few hosts simulate an under-provisioned data center, and what
+ * that costs is worth measuring.
+ *
+ * The first value of an axis is its reference value, see [GridPoint.reference].
+ *
+ * @property maxHeapMb Each value is the `-Xmx` of a run, in MiB.
  * @property pointTimeoutMinutes How long one run may take before it is killed and recorded as such.
  */
 @Serializable
 data class Grid(
-    val traces: List<GridTrace>,
-    val exportIntervalMinutes: List<Int> = listOf(1, 5, 30),
-    val tables: List<TableSet> = listOf(TableSet.HOST_ONLY, TableSet.NONE),
-    val sampleFractions: List<Double> = listOf(0.5, 0.1),
-    val collectors: List<Collector> = listOf(Collector.SERIAL, Collector.G1),
-    val heapFactors: List<Double> = listOf(1.0, 1.5, 2.0),
-    val measureHeapMb: Int = 16384,
+    val workloads: List<GridWorkload>,
+    val hosts: List<Int> = emptyList(),
+    val allocationPolicies: List<GridPolicy> = listOf(GridPolicy("mem", PrefabAllocationPolicySpec())),
+    val failureModels: List<GridFailure> = listOf(GridFailure("nofail", NoFailureSpec)),
+    val checkpointModels: List<GridCheckpoint> = listOf(GridCheckpoint("nockpt")),
+    val exportIntervalMinutes: List<Int> = listOf(5),
+    val tables: List<TableSet> = listOf(TableSet.ALL),
+    val sampleFractions: List<Double> = listOf(1.0),
+    val collectors: List<Collector> = listOf(Collector.DEFAULT),
+    val maxHeapMb: List<Int>,
     val pointTimeoutMinutes: Int = 30,
     val repeats: Int = 1,
 ) {
-    /**
-     * Every point of the grid: per trace its base point, then each setting varied alone around it,
-     * in the order hosts, interval, tables, sample fraction, collector, heap factor. A setting that
-     * equals the base's collapses into it.
-     */
-    fun points(): List<GridPoint> = traces.flatMap { pointsAround(basePoint(it)) }.distinctBy { it.id }
+    fun hostsOf(workload: GridWorkload): List<Int> = workload.hosts ?: hosts
 
-    private fun basePoint(trace: GridTrace): GridPoint =
-        GridPoint(
-            trace = trace,
-            hosts = trace.hosts.first(),
-            exportIntervalMinutes = BASE_INTERVAL_MINUTES,
-            tables = TableSet.ALL,
-            sampleFraction = 1.0,
-            collector = Collector.DEFAULT,
-            heap = HeapChoice.Measure(measureHeapMb),
+    /** How many pairs of a workload and one of its host counts there are. Each meets every combination of the other eight axes. */
+    fun workloadHostPairs(): Int = workloads.sumOf { hostsOf(it).size }
+
+    /** How many values each of the other eight axes has, under its key in the grid file. The slowest axis comes first. */
+    fun axisSizes(): Map<String, Int> =
+        mapOf(
+            "allocationPolicies" to allocationPolicies.size,
+            "failureModels" to failureModels.size,
+            "checkpointModels" to checkpointModels.size,
+            "exportIntervalMinutes" to exportIntervalMinutes.size,
+            "tables" to tables.size,
+            "sampleFractions" to sampleFractions.size,
+            "collectors" to collectors.size,
+            "maxHeapMb" to maxHeapMb.size,
         )
 
-    private fun pointsAround(base: GridPoint): List<GridPoint> =
-        listOf(base) +
-            base.trace.hosts.map { base.copy(hosts = it) } +
-            exportIntervalMinutes.map { base.copy(exportIntervalMinutes = it) } +
-            tables.map { base.copy(tables = it) } +
-            sampleFractions.map { base.copy(sampleFraction = it) } +
-            collectors.map { base.copy(collector = it) } +
-            heapFactors.map { base.copy(heap = HeapChoice.Factor(it)) }
+    /** How many points [points] returns, without building them. */
+    fun pointCount(): Long = axisSizes().values.fold(workloadHostPairs().toLong()) { count, size -> count * size }
+
+    /**
+     * Every point: each workload on each of its host counts, with every combination of the other
+     * eight axes. The workload varies slowest and the heap fastest. An empty axis leaves no points.
+     */
+    fun points(): List<GridPoint> {
+        val combinations = axisSizes().values.fold(1) { count, size -> count * size }
+
+        return workloads.flatMap { workload ->
+            hostsOf(workload).flatMap { hosts ->
+                (0 until combinations).map { index -> point(workload, hosts, index) }
+            }
+        }
+    }
+
+    /** Reads [index] as a number with one digit per axis, the way the SDK expands an experiment into scenarios. */
+    private fun point(
+        workload: GridWorkload,
+        hosts: Int,
+        index: Int,
+    ): GridPoint {
+        var rem = index
+        val heap = maxHeapMb[rem % maxHeapMb.size].also { rem /= maxHeapMb.size }
+
+        // What is left counts through every axis but the heap, so it is zero on their first values
+        val reference = rem == 0 && hosts == hostsOf(workload).first()
+
+        val collector = collectors[rem % collectors.size].also { rem /= collectors.size }
+        val sampleFraction = sampleFractions[rem % sampleFractions.size].also { rem /= sampleFractions.size }
+        val tableSet = tables[rem % tables.size].also { rem /= tables.size }
+        val interval = exportIntervalMinutes[rem % exportIntervalMinutes.size].also { rem /= exportIntervalMinutes.size }
+        val checkpoint = checkpointModels[rem % checkpointModels.size].also { rem /= checkpointModels.size }
+        val failure = failureModels[rem % failureModels.size].also { rem /= failureModels.size }
+        val policy = allocationPolicies[rem % allocationPolicies.size]
+
+        return GridPoint(
+            workload = workload,
+            hosts = hosts,
+            allocationPolicy = policy,
+            failureModel = failure,
+            checkpointModel = checkpoint,
+            exportIntervalMinutes = interval,
+            tables = tableSet,
+            sampleFraction = sampleFraction,
+            collector = collector,
+            maxHeapMb = heap,
+            reference = reference,
+        )
+    }
 }
 
 /**
@@ -84,13 +133,37 @@ data class Grid(
  *
  * @property path Parsed as a URI, so it must not contain spaces, `%` or a drive letter.
  * @property efficient Whether to load it through the efficient loader, which needs `num_fragments`.
+ * @property hosts The host counts this workload runs on in place of the grid's.
  */
 @Serializable
-data class GridTrace(
+data class GridWorkload(
     val name: String,
     val path: String,
-    val hosts: List<Int>,
     val efficient: Boolean = false,
+    val hosts: List<Int>? = null,
+)
+
+/**
+ * An allocation policy under the name that stands for it in point names and rows. The spec is
+ * written as an OpenDC experiment file writes it, as is that of a failure or a checkpoint model.
+ */
+@Serializable
+data class GridPolicy(
+    val name: String,
+    val spec: AllocationPolicySpec,
+)
+
+@Serializable
+data class GridFailure(
+    val name: String,
+    val spec: FailureModelSpec,
+)
+
+/** Without a [spec], the point runs without checkpointing. */
+@Serializable
+data class GridCheckpoint(
+    val name: String,
+    val spec: CheckpointModelSpec? = null,
 )
 
 /** Which tables a point exports. */
@@ -110,50 +183,47 @@ enum class Collector(val flag: String) {
     PARALLEL("-XX:+UseParallelGC"),
 }
 
-/** One trace with one value for every setting; a run measures it once. */
+/**
+ * One value of every axis; a run measures it once.
+ *
+ * @property reference Whether every axis but the workload and the heap is at its first value, with
+ *   the host count the first of its workload. The heap is left out so that a larger heap added
+ *   later leaves no stale flag: the reference point of a workload is its flagged point with the
+ *   largest heap.
+ */
 data class GridPoint(
-    val trace: GridTrace,
+    val workload: GridWorkload,
     val hosts: Int,
+    val allocationPolicy: GridPolicy,
+    val failureModel: GridFailure,
+    val checkpointModel: GridCheckpoint,
     val exportIntervalMinutes: Int,
     val tables: TableSet,
     val sampleFraction: Double,
     val collector: Collector,
-    val heap: HeapChoice,
+    val maxHeapMb: Int,
+    val reference: Boolean,
 ) {
-    /** Stable across runs, and safe as a file name. */
+    /**
+     * Names the ten values and nothing else, so a value added to an axis keeps every name there
+     * was. Safe as a file name and a CSV cell, since a grid that is read has its names checked.
+     */
     val id: String
+        get() = parts.joinToString("-")
+
+    /** What [id] joins. Points that differ in a name or a value differ in a part, where their ids can come out alike. */
+    val parts: List<String>
         get() =
             listOf(
-                trace.name,
+                workload.name,
                 "h$hosts",
+                allocationPolicy.name,
+                failureModel.name,
+                checkpointModel.name,
                 "i${exportIntervalMinutes}m",
                 tables.name.lowercase(),
                 "s$sampleFraction",
                 collector.name.lowercase(),
-                heapLabel(heap),
-            ).joinToString("-").replace(UNSAFE_IN_FILE_NAMES, "_")
+                "x${maxHeapMb}m",
+            )
 }
-
-/** How a point's heap is chosen: a fixed measurement heap, or a multiple of what the shipped model predicts. */
-sealed interface HeapChoice {
-    data class Measure(val mb: Int) : HeapChoice
-
-    data class Factor(val factor: Double) : HeapChoice
-}
-
-fun heapMb(
-    choice: HeapChoice,
-    predictedMb: Double,
-): Int =
-    when (choice) {
-        is HeapChoice.Measure -> choice.mb
-        is HeapChoice.Factor -> ceil(choice.factor * predictedMb).toInt().coerceAtLeast(MIN_HEAP_MB)
-    }
-
-private fun heapLabel(choice: HeapChoice): String =
-    when (choice) {
-        is HeapChoice.Measure -> "measure"
-        is HeapChoice.Factor -> "f${choice.factor}"
-    }
-
-private val UNSAFE_IN_FILE_NAMES = Regex("[^A-Za-z0-9._-]")

@@ -22,78 +22,210 @@
 
 package org.opendc.bench.grid
 
-import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.failure.FailurePrefabSpec
+import org.opendc.sdk.model.failure.NoFailureSpec
+import org.opendc.sdk.model.failure.PrefabFailureSpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
+import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 
 /**
- * A grid is only useful if every point can be traced back to the one setting it varies, and if a
- * restart finds the same ids it left behind.
+ * A grid is the product of its axes, so every combination has to be a point exactly once, and a
+ * restart or a grown axis has to find the names it left behind.
  */
 class GridTest {
-    private val surf = GridTrace(name = "surf", path = "traces/surf", hosts = listOf(100, 500))
-    private val borg = GridTrace(name = "borg", path = "traces/borg", hosts = listOf(1000))
-    private val grid = Grid(traces = listOf(surf, borg))
+    private val surf = GridWorkload(name = "surf", path = "traces/surf")
+    private val borg = GridWorkload(name = "borg", path = "traces/borg", hosts = listOf(1000, 4000, 16000))
 
-    private fun GridPoint.isBase() =
-        hosts == trace.hosts.first() &&
-            exportIntervalMinutes == 5 &&
-            tables == TableSet.ALL &&
-            sampleFraction == 1.0 &&
-            collector == Collector.DEFAULT &&
-            heap is HeapChoice.Measure
+    private val mem = GridPolicy("mem", PrefabAllocationPolicySpec())
+    private val coreMem = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem))
+    private val nofail = GridFailure("nofail", NoFailureSpec)
+    private val g5k = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp))
+    private val nockpt = GridCheckpoint("nockpt")
+    private val hourly = GridCheckpoint("hourly", CheckpointModelSpec())
+
+    private val grid =
+        Grid(
+            workloads = listOf(surf, borg),
+            hosts = listOf(100, 500),
+            allocationPolicies = listOf(mem, coreMem),
+            failureModels = listOf(nofail, g5k),
+            checkpointModels = listOf(nockpt, hourly),
+            exportIntervalMinutes = listOf(5, 30),
+            tables = listOf(TableSet.ALL, TableSet.NONE),
+            sampleFractions = listOf(1.0, 0.5),
+            collectors = listOf(Collector.DEFAULT, Collector.SERIAL),
+            maxHeapMb = listOf(4096, 1024, 256),
+        )
+
+    private val minimal = Grid(workloads = listOf(surf), hosts = listOf(100), maxHeapMb = listOf(1024))
 
     @Test
-    fun `the base point appears once per trace`() {
+    fun `every combination is a point exactly once`() {
         val points = grid.points()
 
-        assertEquals(1, points.count { it.trace == surf && it.isBase() })
-        assertEquals(1, points.count { it.trace == borg && it.isBase() })
+        // Two host counts for surf and three for borg, seven axes of two values, and three heaps
+        assertEquals((2 + 3) * 128 * 3, points.size)
+        assertEquals(points.size, points.toSet().size)
     }
 
     @Test
-    fun `each axis varies alone around the base`() {
+    fun `the heap varies fastest and the workload slowest, in the order of the grid file`() {
         val points = grid.points()
-        val base = points.first { it.trace == surf && it.isBase() }
+        val first = points.first()
+        val axes =
+            listOf<(GridPoint) -> Any>(
+                { it.maxHeapMb },
+                { it.collector },
+                { it.sampleFraction },
+                { it.tables },
+                { it.exportIntervalMinutes },
+                { it.checkpointModel },
+                { it.failureModel },
+                { it.allocationPolicy },
+                { it.hosts },
+                { it.workload },
+            )
 
-        for (point in points.filter { it.trace == surf && !it.isBase() }) {
-            val differences =
-                listOf(
-                    point.hosts != base.hosts,
-                    point.exportIntervalMinutes != base.exportIntervalMinutes,
-                    point.tables != base.tables,
-                    point.sampleFraction != base.sampleFraction,
-                    point.collector != base.collector,
-                    point.heap != base.heap,
-                ).count { it }
-            assertEquals(1, differences, "${point.id} varies more than one setting")
+        val firstChange = axes.map { value -> points.indexOfFirst { value(it) != value(first) } }
+
+        assertEquals(listOf(1, 3, 6, 12, 24, 48, 96, 192, 384, 768), firstChange)
+        assertEquals(listOf(4096, 1024, 256), points.take(3).map { it.maxHeapMb })
+    }
+
+    @Test
+    fun `the sizes of the other eight axes are listed in the order of the product`() {
+        val sizes =
+            listOf(
+                "allocationPolicies" to 2,
+                "failureModels" to 2,
+                "checkpointModels" to 2,
+                "exportIntervalMinutes" to 2,
+                "tables" to 2,
+                "sampleFractions" to 2,
+                "collectors" to 2,
+                "maxHeapMb" to 3,
+            )
+
+        assertEquals(sizes, grid.axisSizes().toList())
+        assertEquals(5, grid.workloadHostPairs(), "surf on the grid's two host counts and borg on its own three")
+    }
+
+    @Test
+    fun `the grid's hosts reach every workload without its own`() {
+        val hosts = grid.points().filter { it.workload == surf }.map { it.hosts }.distinct()
+
+        assertEquals(listOf(100, 500), hosts)
+    }
+
+    @Test
+    fun `a workload's own hosts replace the grid's`() {
+        val hosts = grid.points().filter { it.workload == borg }.map { it.hosts }.distinct()
+
+        assertEquals(listOf(1000, 4000, 16000), hosts)
+    }
+
+    @Test
+    fun `a host count far too small for a trace is a point like any other`() {
+        val starved = borg.copy(hosts = listOf(1))
+
+        val points = minimal.copy(workloads = listOf(surf, starved), hosts = listOf(1, 100)).points()
+
+        assertEquals(listOf("surf" to 1, "surf" to 100, "borg" to 1), points.map { it.workload.name to it.hosts })
+    }
+
+    @Test
+    fun `an axis the grid leaves out has one default value`() {
+        val point = minimal.points().single()
+
+        assertEquals(mem, point.allocationPolicy)
+        assertEquals(nofail, point.failureModel)
+        assertEquals(nockpt, point.checkpointModel)
+        assertEquals(5, point.exportIntervalMinutes)
+        assertEquals(TableSet.ALL, point.tables)
+        assertEquals(1.0, point.sampleFraction)
+        assertEquals(Collector.DEFAULT, point.collector)
+    }
+
+    @Test
+    fun `an id names the ten values of its point`() {
+        val bitbrains = GridWorkload(name = "bitbrains-small", path = "traces/bitbrains-small")
+        val default = minimal.copy(workloads = listOf(bitbrains), hosts = listOf(16), maxHeapMb = listOf(4096))
+
+        assertEquals("bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m", default.points().single().id)
+        assertEquals("borg-h16000-core-mem-g5k-hourly-i30m-none-s0.5-serial-x256m", grid.points().last().id)
+    }
+
+    @Test
+    fun `ids are unique and the same on every expansion`() {
+        val first = grid.points().map { it.id }
+        val second = grid.copy().points().map { it.id }
+
+        assertEquals(first, second)
+        assertEquals(first.size, first.toSet().size)
+    }
+
+    @Test
+    fun `a value added to an axis keeps every id there was`() {
+        val before = grid.points().map { it.id }.toSet()
+        val grown =
+            grid.copy(
+                workloads = listOf(GridWorkload(name = "new", path = "traces/new")) + grid.workloads,
+                hosts = listOf(50) + grid.hosts,
+                allocationPolicies =
+                    grid.allocationPolicies +
+                        GridPolicy(
+                            "mem-inv",
+                            PrefabAllocationPolicySpec(SchedulerPrefabSpec.MemInv),
+                        ),
+                tables = listOf(TableSet.HOST_ONLY) + grid.tables,
+                maxHeapMb = listOf(8192) + grid.maxHeapMb,
+            )
+
+        val after = grown.points().map { it.id }.toSet()
+
+        assertTrue(after.containsAll(before), (before - after).take(3).toString())
+        assertTrue(after.size > before.size)
+    }
+
+    @Test
+    fun `the reference flag marks the first value of every axis but the workload and the heap`() {
+        val flagged = grid.points().filter { it.reference }
+
+        assertEquals(
+            listOf("surf" to 100, "borg" to 1000).flatMap { (name, hosts) -> listOf(4096, 1024, 256).map { Triple(name, hosts, it) } },
+            flagged.map { Triple(it.workload.name, it.hosts, it.maxHeapMb) },
+            "the first host count of each workload, at every heap",
+        )
+        for (point in flagged) {
+            assertEquals(listOf(mem, nofail, nockpt), listOf(point.allocationPolicy, point.failureModel, point.checkpointModel), point.id)
+            assertEquals(
+                listOf(5, TableSet.ALL, 1.0, Collector.DEFAULT),
+                point.run {
+                    listOf(exportIntervalMinutes, tables, sampleFraction, collector)
+                },
+            )
         }
     }
 
     @Test
-    fun `ids are unique and stable`() {
-        val first = grid.points().map { it.id }
-        val second = Grid(traces = listOf(surf, borg)).points().map { it.id }
-
-        assertEquals(first, second)
-        assertEquals(first.size, first.toSet().size)
-        assertTrue("surf-h100-i5m-all-s1.0-default-f2.0" in first, first.toString())
+    fun `an empty axis leaves no points`() {
+        assertEquals(emptyList<GridPoint>(), grid.copy(workloads = emptyList()).points())
+        assertEquals(emptyList<GridPoint>(), grid.copy(collectors = emptyList()).points())
+        assertEquals(emptyList<GridPoint>(), grid.copy(maxHeapMb = emptyList()).points())
+        assertEquals(emptyList<GridPoint>(), minimal.copy(hosts = emptyList()).points(), "a workload without any hosts")
     }
 
     @Test
-    fun `a heap factor never asks for less than the minimum`() {
-        assertEquals(MIN_HEAP_MB, heapMb(HeapChoice.Factor(1.0), predictedMb = 10.0))
-        assertEquals(150, heapMb(HeapChoice.Factor(1.5), predictedMb = 100.0))
-        assertEquals(16384, heapMb(HeapChoice.Measure(16384), predictedMb = 10.0))
-    }
+    fun `the points are counted without expanding them`() {
+        val thousand = (1..1000).toList()
+        val huge = minimal.copy(hosts = thousand, exportIntervalMinutes = thousand, maxHeapMb = thousand)
 
-    @Test
-    fun `a grid decodes from JSON with defaults`() {
-        val decoded = Json.decodeFromString(Grid.serializer(), """{"traces":[{"name":"t","path":"p","hosts":[8]}]}""")
-
-        assertEquals(3, decoded.exportIntervalMinutes.size)
-        assertEquals(2, decoded.tables.size)
-        assertTrue(decoded.points().any { it.heap is HeapChoice.Factor })
+        assertEquals(1_000_000_000L, huge.pointCount())
+        assertEquals(grid.points().size.toLong(), grid.pointCount())
+        assertEquals(0L, grid.copy(tables = emptyList()).pointCount())
     }
 }

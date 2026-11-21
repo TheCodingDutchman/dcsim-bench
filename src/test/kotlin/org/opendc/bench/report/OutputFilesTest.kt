@@ -28,9 +28,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Collector
+import org.opendc.bench.grid.GridCheckpoint
+import org.opendc.bench.grid.GridFailure
 import org.opendc.bench.grid.GridPoint
-import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.HeapChoice
+import org.opendc.bench.grid.GridPolicy
+import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.grid.Prediction
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.probe.ClassBytes
@@ -43,6 +45,11 @@ import org.opendc.bench.probe.RssSample
 import org.opendc.bench.run.ExitReason
 import org.opendc.bench.run.PeakMemory
 import org.opendc.bench.trace.TraceShape
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.failure.FailurePrefabSpec
+import org.opendc.sdk.model.failure.PrefabFailureSpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
+import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -55,13 +62,17 @@ class OutputFilesTest {
 
     private val point =
         GridPoint(
-            trace = GridTrace(name = "surf", path = "traces/surf", hosts = listOf(8)),
+            workload = GridWorkload(name = "surf", path = "traces/surf"),
             hosts = 8,
+            allocationPolicy = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem)),
+            failureModel = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp)),
+            checkpointModel = GridCheckpoint("hourly", CheckpointModelSpec()),
             exportIntervalMinutes = 5,
             tables = TableSet.ALL,
             sampleFraction = 1.0,
             collector = Collector.DEFAULT,
-            heap = HeapChoice.Factor(1.5),
+            maxHeapMb = 512,
+            reference = true,
         )
 
     private val sampled =
@@ -97,12 +108,12 @@ class OutputFilesTest {
         recording: RecordingReading = recording(),
         repeat: Int = 1,
         end: RunEnd = RunEnd.Finished(simulateSeconds = 9.5),
+        point: GridPoint = this.point,
     ) = Measurement(
         point = point,
         repeat = repeat,
         shape = TraceShape(tasks = 50, fragments = 1000, spanSeconds = 600.0),
         activeProcessors = 2,
-        heapMb = 512,
         predicted = Prediction(peakMemoryMb = 200.0, cpuSeconds = 30.0),
         exitCode = 0,
         end = end,
@@ -119,9 +130,10 @@ class OutputFilesTest {
     @Test
     fun `the header is the one the plots read`() {
         assertEquals(
-            "point,repeat,trace,tasks,fragments,span_s,hosts,export_interval_s,tables,sample_fraction,loader," +
-                "active_processors,collector,heap_mb,heap_factor,predicted_heap_mb,predicted_seconds,exit_code,exit_reason," +
-                "wall_s,simulate_s,cpu_total_s,cpu_simulation_s,cpu_writer_s,cpu_gc_s,cpu_jit_s,cpu_other_s,rss_peak_mb," +
+            "point,repeat,reference,trace,tasks,fragments,span_s,hosts,allocation_policy,failure_model,checkpoint_model," +
+                "export_interval_s,tables,sample_fraction,loader,active_processors,collector,heap_mb,predicted_heap_mb," +
+                "predicted_seconds,exit_code,exit_reason,wall_s,simulate_s," +
+                "cpu_total_s,cpu_simulation_s,cpu_writer_s,cpu_gc_s,cpu_jit_s,cpu_other_s,rss_peak_mb," +
                 "vm_hwm_mb,heap_peak_used_mb,heap_after_gc_peak_mb,gc_pause_s,gc_count,output_bytes," +
                 "java_loading_share,java_simulating_share,java_exporting_share,java_other_share",
             OutputFiles.HEADER,
@@ -134,10 +146,23 @@ class OutputFilesTest {
     }
 
     @Test
-    fun `a row carries the heap factor, the exit reason and the measured peaks`() {
+    fun `a row names its point's entries, and carries its heap and its place on the reference slice`() {
         val cells = cells(measurement())
 
-        assertEquals("1.5", cells.getValue("heap_factor"))
+        assertEquals("surf-h8-core-mem-g5k-hourly-i5m-all-s1.0-default-x512m", cells.getValue("point"))
+        assertEquals("surf", cells.getValue("trace"))
+        assertEquals("core-mem", cells.getValue("allocation_policy"))
+        assertEquals("g5k", cells.getValue("failure_model"))
+        assertEquals("hourly", cells.getValue("checkpoint_model"))
+        assertEquals("512", cells.getValue("heap_mb"))
+        assertEquals("true", cells.getValue("reference"))
+        assertEquals("false", cells(measurement(point = point.copy(reference = false))).getValue("reference"))
+    }
+
+    @Test
+    fun `a row carries the exit reason and the measured peaks`() {
+        val cells = cells(measurement())
+
         assertEquals("OK", cells.getValue("exit_reason"))
         assertEquals("300.0", cells.getValue("rss_peak_mb"))
         assertEquals("120.0", cells.getValue("heap_after_gc_peak_mb"))

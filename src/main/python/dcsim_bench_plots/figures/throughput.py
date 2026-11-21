@@ -21,7 +21,7 @@ PANELS = (("days_per_s", "Simulated days / s"), ("fragments_per_s", "Fragments /
 
 
 def rates(frame: pd.DataFrame) -> pd.DataFrame:
-    """Per trace, at its base point and at the same point without export: simulated days and fragments per second."""
+    """Per trace, exporting every table and exporting nothing: simulated days and fragments per second."""
     points = with_and_without_export(frame)
 
     return pd.DataFrame(

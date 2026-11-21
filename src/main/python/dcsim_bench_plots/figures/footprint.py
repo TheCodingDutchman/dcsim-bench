@@ -11,7 +11,7 @@ from ..data import FINISHED, Dataset, axis
 
 NAME = "footprint"
 
-COLLECTORS = (("SERIAL", "Serial", "#0072B2"), ("G1", "G1", "#D55E00"))
+COLLECTORS = (("SERIAL", "Serial", "#0072B2"), ("G1", "G1", "#D55E00"), ("PARALLEL", "Parallel", "#009E73"))
 
 JVM_CHOICE = "DEFAULT"
 
