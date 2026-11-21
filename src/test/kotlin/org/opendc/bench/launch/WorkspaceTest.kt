@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) 2026 AtLarge Research
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package org.opendc.bench.launch
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.opendc.bench.Fixtures
+import org.opendc.bench.grid.Collector
+import org.opendc.bench.grid.GridPoint
+import org.opendc.bench.grid.GridTrace
+import org.opendc.bench.grid.HeapChoice
+import org.opendc.bench.grid.TableSet
+import org.opendc.bench.grid.scenario
+import org.opendc.bench.run.RunRequest
+import org.opendc.sdk.model.serialization.SdkJson
+import java.nio.file.Files
+import java.nio.file.Path
+
+/** The request is all the run knows, and the run starts in its workspace, so nothing in it may be relative. */
+class WorkspaceTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val scenario =
+        GridPoint(
+            trace = GridTrace(name = "bb", path = "bitbrains-small", hosts = listOf(8)),
+            hosts = 8,
+            exportIntervalMinutes = 5,
+            tables = TableSet.HOST_ONLY,
+            sampleFraction = 1.0,
+            collector = Collector.DEFAULT,
+            heap = HeapChoice.Measure(512),
+        ).scenario()
+
+    private fun requestOf(workspace: Workspace): RunRequest =
+        SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(workspace.request))
+
+    @Test
+    fun `the request carries the scenario and the absolute traces root`() {
+        val request = requestOf(prepareWorkspace(scenario, Fixtures.TRACES, dir))
+
+        assertEquals(Fixtures.TRACES.toString(), request.inputs)
+        assertEquals(scenario, request.scenario)
+    }
+
+    @Test
+    fun `relative directories still give absolute paths`() {
+        val here = Path.of("").toAbsolutePath()
+
+        val workspace = prepareWorkspace(scenario, here.relativize(Fixtures.TRACES), here.relativize(dir))
+
+        assertEquals(Fixtures.TRACES.toString(), requestOf(workspace).inputs)
+        val paths =
+            listOf(
+                workspace.dir,
+                workspace.request,
+                workspace.outputDir,
+                workspace.simulated,
+                workspace.peakMemory,
+                workspace.recording,
+                workspace.recordingRepository,
+                workspace.log,
+            )
+        assertEquals(emptyList<Path>(), paths.filterNot { it.isAbsolute })
+    }
+
+    @Test
+    fun `a stale workspace is cleared before the request is written`() {
+        Files.createDirectories(dir.resolve("output/raw-output/0/seed=0"))
+        Files.writeString(dir.resolve("simulated.json"), "left by a killed attempt")
+        Files.writeString(dir.resolve("output/raw-output/0/seed=0/host.parquet"), "left by a killed attempt")
+
+        val workspace = prepareWorkspace(scenario, Fixtures.TRACES, dir)
+
+        assertFalse(Files.exists(workspace.simulated), "the old seconds would be read as this run's")
+        assertFalse(Files.exists(workspace.outputDir), "the old output would be counted as this run's")
+    }
+}

@@ -1,9 +1,8 @@
-.direnv
-.idea
-.mvn
-target
-output/jfr/eu.*
-output/logs/*.txt
-output/*
-!output/jfr
-!output/logs
+build/
+.gradle/
+.kotlin/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.idea/

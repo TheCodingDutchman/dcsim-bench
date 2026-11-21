@@ -1,0 +1,27 @@
+{
+  "traces": [
+    {
+      "name": "bitbrains-small",
+      "path": "src/test/resources/traces/bitbrains-small",
+      "hosts": [8, 32, 128]
+    },
+    {
+      "name": "surf_week",
+      "path": "src/test/resources/traces/surf_week",
+      "hosts": [16, 64, 256]
+    },
+    {
+      "name": "solvinity_small",
+      "path": "src/test/resources/traces/solvinity_small",
+      "hosts": [16, 64]
+    },
+    {
+      "name": "solvinity_small_efficient",
+      "path": "src/test/resources/traces/solvinity_small_efficient",
+      "hosts": [16, 64],
+      "efficient": true
+    }
+  ],
+  "measureHeapMb": 8192,
+  "pointTimeoutMinutes": 30
+}
