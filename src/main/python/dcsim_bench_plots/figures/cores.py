@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .. import style
-from ..data import Dataset, base_points
+from ..data import FINISHED, Dataset, base_points
 
 NAME = "cores"
 
@@ -24,9 +24,11 @@ GROUPS = (
 def cores_by_group(frame: pd.DataFrame) -> pd.DataFrame:
     """Per trace at its base point, each thread group's CPU seconds over the wall seconds, in cores."""
     base = base_points(frame)
-    base = base[(base["exit_reason"] == "OK") & base["cpu_total_s"].notna()].set_index("trace")
+    base = base[(base["exit_reason"] == FINISHED) & base["cpu_total_s"].notna()].set_index("trace")
+
     columns = [column for column, _, _ in GROUPS]
     table = base[columns].div(base["wall_s"], axis=0)
+
     return table.loc[[trace for trace in style.trace_order(base.reset_index()) if trace in table.index]]
 
 
@@ -34,17 +36,24 @@ def render(data: Dataset, out: Path) -> Path | None:
     table = cores_by_group(data.measurements)
     if table.empty:
         return None
+
     fig, ax = style.new_figure(style.COLUMN, 0.32 * len(table) + 0.9)
     positions = np.arange(len(table))
     left = np.zeros(len(table))
+
     for column, label, color in GROUPS:
-        ax.barh(positions, table[column], left=left, color=color, label=label, height=0.62, edgecolor="white", linewidth=0.5)
+        ax.barh(
+            positions, table[column], left=left, color=color, label=label, height=0.62, edgecolor="white", linewidth=0.5
+        )
         left += table[column].to_numpy()
+
     for y, total in zip(positions, left):
         ax.text(total + 0.04, y, f"{total:.1f}", va="center", fontsize=7)
+
     ax.set_yticks(positions, table.index)
     ax.invert_yaxis()
     ax.set_xlim(0, float(left.max()) * 1.2)
     ax.set_xlabel("Cores busy on average")
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=3)
+
     return style.save(fig, out, NAME)

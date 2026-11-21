@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import pandas as pd
 
@@ -60,17 +61,23 @@ def row(trace: str = DEFAULTS["trace"], **overrides) -> dict:
 def grid_frame(traces: tuple[str, ...] = ("surf", "borg"), repeats: int = 1) -> pd.DataFrame:
     """One base point per trace plus one point on every axis the profiler varies, each measured `repeats` times."""
     rows = []
+
     for trace in traces:
         for repeat in range(1, repeats + 1):
+            point = partial(row, trace, repeat=repeat)
             slower = 1.0 + 0.1 * (repeat - 1)
-            rows.append(row(trace, repeat=repeat, wall_s=5.0 * slower))
-            rows.append(row(trace, repeat=repeat, hosts=64, wall_s=7.0 * slower))
-            rows.append(row(trace, repeat=repeat, export_interval_s=60, wall_s=9.0 * slower, output_bytes=45_000_000))
-            rows.append(row(trace, repeat=repeat, tables="NONE", wall_s=3.5 * slower, output_bytes=0))
-            rows.append(row(trace, repeat=repeat, tables="HOST_ONLY", wall_s=4.0 * slower, output_bytes=2_000_000))
-            rows.append(row(trace, repeat=repeat, sample_fraction=0.1, wall_s=1.5 * slower))
-            rows.append(row(trace, repeat=repeat, collector="SERIAL", rss_peak_mb=450.0))
-            rows.append(row(trace, repeat=repeat, heap_factor=1.0, heap_mb=280, exit_code=3, exit_reason="OOM", wall_s=2.0, simulate_s=math.nan))
-            rows.append(row(trace, repeat=repeat, heap_factor=2.0, heap_mb=560))
-            rows.append(row(trace, repeat=repeat, collector="G1", exit_code=21, exit_reason="SIMULATION_ERROR", simulate_s=math.nan))
+
+            rows += [
+                point(wall_s=5.0 * slower),
+                point(hosts=64, wall_s=7.0 * slower),
+                point(export_interval_s=60, wall_s=9.0 * slower, output_bytes=45_000_000),
+                point(tables="NONE", wall_s=3.5 * slower, output_bytes=0),
+                point(tables="HOST_ONLY", wall_s=4.0 * slower, output_bytes=2_000_000),
+                point(sample_fraction=0.1, wall_s=1.5 * slower),
+                point(collector="SERIAL", rss_peak_mb=450.0),
+                point(heap_factor=1.0, heap_mb=280, exit_code=3, exit_reason="OOM", wall_s=2.0, simulate_s=math.nan),
+                point(heap_factor=2.0, heap_mb=560),
+                point(collector="G1", exit_code=21, exit_reason="SIMULATION_ERROR", simulate_s=math.nan),
+            ]
+
     return pd.DataFrame(rows)

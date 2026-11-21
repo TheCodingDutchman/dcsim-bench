@@ -1,3 +1,5 @@
+"""The look every figure shares: sizes, colours, axes and how a figure is saved."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,6 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter  # noqa: E402
 
+# Figure widths in inches: one column of a two-column paper, and both columns
 COLUMN = 3.5
 DOUBLE = 7.16
 
@@ -20,20 +23,16 @@ INK = "#222222"
 MUTED = "#8a8a8a"
 GUIDE = "#dddddd"
 
-MAGNITUDES = ((1e9, "G"), (1e6, "M"), (1e3, "k"))
-
+# Green through orange to red over 0 to 1: a share that grows worse as it grows
 SEVERITY = LinearSegmentedColormap.from_list("severity", ["#009E73", "#E69F00", "#D55E00", "#A50F15"])
-"""Green through orange to red over 0 to 1: a share that grows worse as it grows."""
 
+# A run killed at the time limit: its bar reaches the limit and is hollow, since the true value lies beyond it
 CENSORED_BAR = {"color": "white", "edgecolor": INK, "linestyle": "--", "linewidth": 0.8}
-"""A run killed at the time limit: its bar reaches the limit and is hollow, since the true value lies beyond it."""
-
 KILLED_LABEL = "killed at the time limit"
 
+MAGNITUDES = ((1e9, "G"), (1e6, "M"), (1e3, "k"))
 
-def censored_handle():
-    return Patch(facecolor="white", edgecolor=INK, linestyle="--", linewidth=0.8, label=KILLED_LABEL)
-
+# From this ratio between the largest and the smallest value on, an axis is logarithmic
 LOG_SPAN = 100
 
 RC = {
@@ -77,8 +76,21 @@ def panel(ax, letter: str, caption: str = "") -> None:
         ha="left",
         bbox={"boxstyle": "square,pad=0.2", "facecolor": "white", "edgecolor": INK, "linewidth": 0.6},
     )
+
     if caption:
-        ax.annotate(caption, (0.02, 0.97), xycoords="axes fraction", xytext=(14, 0), textcoords="offset points", fontsize=8, va="top")
+        ax.annotate(
+            caption,
+            (0.02, 0.97),
+            xycoords="axes fraction",
+            xytext=(14, 0),
+            textcoords="offset points",
+            fontsize=8,
+            va="top",
+        )
+
+
+def censored_handle():
+    return Patch(facecolor="white", edgecolor=INK, linestyle="--", linewidth=0.8, label=KILLED_LABEL)
 
 
 def trace_order(frame: pd.DataFrame) -> list[str]:
@@ -95,6 +107,7 @@ def compact(value: float, suffix: str = "") -> str:
     for scale_, unit in MAGNITUDES:
         if value >= scale_:
             return f"{value / scale_:.3g}{unit}{suffix}"
+
     return f"{value:.3g}{suffix}"
 
 
@@ -109,6 +122,7 @@ def log_axis(ax, which: str, suffix: str = "") -> None:
     """A logarithmic axis with one labelled tick per decade and unlabelled ticks between; no 1-2-5 labels to decode."""
     axis = ax.xaxis if which == "x" else ax.yaxis
     (ax.set_xscale if which == "x" else ax.set_yscale)("log")
+
     axis.set_major_locator(LogLocator(base=10, numticks=12))
     axis.set_minor_locator(LogLocator(base=10, subs=range(2, 10), numticks=12))
     axis.set_minor_formatter(NullFormatter())
@@ -127,7 +141,9 @@ def scale(ax, which: str, values, suffix: str = "") -> None:
 def save(fig, out: Path, name: str) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     pdf = out / f"{name}.pdf"
+
     fig.savefig(pdf, bbox_inches="tight", pad_inches=0.02)
     fig.savefig(pdf.with_suffix(".png"), bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
+
     return pdf

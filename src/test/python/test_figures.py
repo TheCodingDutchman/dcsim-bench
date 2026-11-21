@@ -8,26 +8,43 @@ from factory import grid_frame, row
 
 from dcsim_bench_plots import cli, figures
 from dcsim_bench_plots.data import Dataset, base_points, derive
-from dcsim_bench_plots.figures import components, composition, export, fit, footprint, headroom, throughput, timeline, topology
+from dcsim_bench_plots.figures import (
+    components,
+    composition,
+    export,
+    fit,
+    footprint,
+    headroom,
+    throughput,
+    timeline,
+    topology,
+)
 
 SHARES = {"LOADING": 0.15, "SIMULATING": 0.55, "COLLECTING": 0.05, "WRITING": 0.2, "OTHER": 0.05}
+
+# Composition needs histograms, which the plain dataset does not carry
+WITHOUT_HISTOGRAMS = [figure for figure in figures.ALL if figure.NAME != "composition"]
 
 
 def dataset(histograms: dict | None = None, repeats: int = 1) -> Dataset:
     measurements = derive(grid_frame(repeats=repeats))
-    timelines = {
-        f"{point}-1": pd.DataFrame(
-            {"t_s": [0.0, 1.0, 2.0, 3.0], "kind": ["rss", "heap_after_gc", "rss", "heap_after_gc"], "mb": [120.0, 60.0, 400.0, 150.0]}
-        )
-        for point in base_points(measurements)["point"]
-    }
-    shares = {
-        f"{point}-1": pd.DataFrame({"component": list(SHARES), "share": list(SHARES.values())}) for point in measurements["point"].unique()
-    }
-    return Dataset(measurements, timelines, {}, shares, histograms or {})
+
+    timeline = pd.DataFrame(
+        {
+            "t_s": [0.0, 1.0, 2.0, 3.0],
+            "kind": ["rss", "heap_after_gc", "rss", "heap_after_gc"],
+            "mb": [120.0, 60.0, 400.0, 150.0],
+        }
+    )
+    timelines = {f"{point}-1": timeline.copy() for point in base_points(measurements)["point"]}
+
+    shares = pd.DataFrame({"component": list(SHARES), "share": list(SHARES.values())})
+    components = {f"{point}-1": shares.copy() for point in measurements["point"].unique()}
+
+    return Dataset(measurements, timelines, {}, components, histograms or {})
 
 
-@pytest.mark.parametrize("figure", [figure for figure in figures.ALL if figure.NAME != "composition"], ids=lambda figure: figure.NAME)
+@pytest.mark.parametrize("figure", WITHOUT_HISTOGRAMS, ids=lambda figure: figure.NAME)
 def test_every_figure_renders_a_pdf_and_a_png(figure, tmp_path):
     path = figure.render(dataset(), tmp_path)
 
@@ -36,7 +53,7 @@ def test_every_figure_renders_a_pdf_and_a_png(figure, tmp_path):
     assert path.with_suffix(".png").exists()
 
 
-@pytest.mark.parametrize("figure", [figure for figure in figures.ALL if figure.NAME != "composition"], ids=lambda figure: figure.NAME)
+@pytest.mark.parametrize("figure", WITHOUT_HISTOGRAMS, ids=lambda figure: figure.NAME)
 def test_every_figure_renders_when_points_were_repeated(figure, tmp_path):
     assert figure.render(dataset(repeats=2), tmp_path) is not None
 
@@ -86,12 +103,14 @@ def test_export_settings_run_from_no_export_to_the_finest_interval():
 
 def test_fit_pairs_predicted_and_measured_heap_and_leaves_oom_failed_and_sampled_runs_out():
     frame = derive(grid_frame(("surf",)))
+
     table = fit.predicted_and_measured(frame).set_index("point")
 
     base = table.loc[base_points(frame)["point"].item()]
     capped = table[table.index.str.endswith("-f2.0")].iloc[0]
     assert base["predicted_heap"] == 280.0 and base["measured_heap"] == 150.0
-    assert math.isnan(capped["measured_heap"]) and capped["measured_seconds"] == 5.0, "a capped heap is a bound, not a measurement"
+    assert math.isnan(capped["measured_heap"]), "a capped heap is a bound, not a measurement"
+    assert capped["measured_seconds"] == 5.0
     assert not table.index.str.endswith("-f1.0").any(), "the run that ran out of memory has no measurement"
     assert not table.index.str.contains("-g1-").any(), "a run that failed in the simulation has no measurement"
     assert not table.index.str.contains("-s0.1-").any(), "a sampled run spins on duplicate tasks and says nothing"
@@ -99,7 +118,8 @@ def test_fit_pairs_predicted_and_measured_heap_and_leaves_oom_failed_and_sampled
 
 
 def test_fit_keeps_a_run_killed_at_the_time_limit_as_a_censored_time_without_a_heap():
-    frame = derive(pd.DataFrame([row(), row(export_interval_s=60, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0)]))
+    killed_run = row(export_interval_s=60, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0)
+    frame = derive(pd.DataFrame([row(), killed_run]))
 
     table = fit.predicted_and_measured(frame).set_index("point")
     killed = table[~table["finished"]].iloc[0]
@@ -163,7 +183,12 @@ def test_cli_renders_the_other_figures_when_one_fails(tmp_path, monkeypatch, cap
 def test_composition_renders_from_a_histogram(tmp_path):
     histogram = pd.DataFrame(
         {
-            "class": ["org.opendc.simulator.compute.workload.trace.TraceFragment", "long[]", "org.opendc.simulator.compute.SimHost", "int[]"],
+            "class": [
+                "org.opendc.simulator.compute.workload.trace.TraceFragment",
+                "long[]",
+                "org.opendc.simulator.compute.SimHost",
+                "int[]",
+            ],
             "count": [1000, 50, 10, 500],
             "bytes": [48_000, 8_000_000, 20_000, 200_000],
         }
@@ -184,7 +209,13 @@ def test_headroom_measures_unused_predicted_heap_over_serial_uncapped_runs():
                 row(heap_after_gc_peak_mb=20.0),
                 row(collector="G1", heap_after_gc_peak_mb=20.0),
                 row(collector="SERIAL", heap_factor=1.0, heap_mb=280, heap_after_gc_peak_mb=20.0),
-                row(collector="SERIAL", repeat=3, exit_code=21, exit_reason="SIMULATION_ERROR", heap_after_gc_peak_mb=20.0),
+                row(
+                    collector="SERIAL",
+                    repeat=3,
+                    exit_code=21,
+                    exit_reason="SIMULATION_ERROR",
+                    heap_after_gc_peak_mb=20.0,
+                ),
                 row("borg", collector="SERIAL", heap_after_gc_peak_mb=350.0),
             ]
         )
@@ -192,7 +223,8 @@ def test_headroom_measures_unused_predicted_heap_over_serial_uncapped_runs():
 
     shares = headroom.unused_share(frame)
 
-    assert shares["surf"] == pytest.approx(37.5), "the JVM's own choice, G1, a capped heap and a failed run say nothing about the need"
+    ignored = "the JVM's own choice, G1, a capped heap and a failed run say nothing about the need"
+    assert shares["surf"] == pytest.approx(37.5), ignored
     assert shares["borg"] == pytest.approx(-25.0), "a trace that needed more than predicted goes below zero"
 
 
@@ -239,8 +271,9 @@ def test_topology_and_export_keep_a_killed_run_flagged_and_drop_other_failures()
     settings = export.export_points(frame)
 
     assert list(hosts["hosts"]) == [16, 64] and list(hosts["finished"]) == [True, False]
+    finished = settings.set_index("setting")["finished"]
     assert set(settings["setting"]) == {"all tables, 5 min", "all tables, 1 min"}
-    assert list(settings.set_index("setting").loc[["all tables, 5 min", "all tables, 1 min"], "finished"]) == [True, False]
+    assert finished["all tables, 5 min"] and not finished["all tables, 1 min"]
 
 
 def test_timeline_names_the_traces_whose_base_run_was_killed():
@@ -250,7 +283,13 @@ def test_timeline_names_the_traces_whose_base_run_was_killed():
 
 
 def test_timeline_drops_the_resident_sample_read_after_the_process_exited():
-    series = pd.DataFrame({"t_s": [0.0, 1.0, 2.0, 2.2], "kind": ["rss", "heap_after_gc", "rss", "rss"], "mb": [100.0, 60.0, 400.0, 0.0]})
+    series = pd.DataFrame(
+        {
+            "t_s": [0.0, 1.0, 2.0, 2.2],
+            "kind": ["rss", "heap_after_gc", "rss", "rss"],
+            "mb": [100.0, 60.0, 400.0, 0.0],
+        }
+    )
 
     cleaned = timeline.without_exit_sample(series)
 
