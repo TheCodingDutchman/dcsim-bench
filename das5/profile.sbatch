@@ -5,20 +5,27 @@
 #SBATCH --time=00:40:00
 #SBATCH --output=dcsim-bench-%j.out
 #
-# As an array job, task N measures the N-th point `plan` lists, so tasks never race for a point
-# and the array can be resubmitted: a point that has its row already is skipped. Without an array
-# index, the job measures the next MAX_POINTS (default 1) points that have none.
+# Measures one point of a grid on one DAS-5 node.
+# The guide is at https://thecodingdutchman.github.io/bench-opendc/das5/.
 #
-# The job's time limit must stay above the grid's pointTimeoutMinutes (30) with room for the
-# three JVMs' startup and for reading the recording, since a job SLURM cancels writes no row.
-# DAS-5 accepts 40 minutes outside working hours only; in daytime pass --time=00:15:00 and a grid
-# whose pointTimeoutMinutes is 12.
+# Submit this script as a job array: task N measures the N-th point that `dcsim-bench plan` lists.
+# A task whose point already has a result does nothing, so an array can be resubmitted as it is.
+# Without an array, the job measures the next MAX_POINTS points that have no result.
 #
-# Environment: BENCH_HOME (the unpacked bundle), GRID (the grid file), TRACES (the directory
-# grid paths are relative to), OUT (where rows land). Optional: WORK, a node-local base directory
-# for the runs' workspaces (tried before /local/$USER and /tmp/$USER; the task makes its own
-# directory under it and removes it at the end); MAX_POINTS; HISTOGRAM=1 to count objects after
-# every collection; KEEP_RECORDINGS=1 to copy each run's recording to $OUT/recordings.
+# Keep the time limit a few minutes above the grid's pointTimeoutMinutes, because a job that
+# SLURM cancels writes no result.
+#
+# Required variables:
+#   BENCH_HOME       the unpacked bundle
+#   GRID             the grid file
+#   TRACES           the directory that the trace paths in the grid are relative to
+#   OUT              the output directory
+#
+# Optional variables:
+#   WORK             a node-local directory for temporary files, tried before /local/$USER and /tmp/$USER
+#   MAX_POINTS       the number of points to measure without an array (default 1)
+#   HISTOGRAM        set to 1 to record which classes fill the heap
+#   KEEP_RECORDINGS  set to 1 to keep the recording of each run in $OUT/recordings
 set -euo pipefail
 
 module load java/jdk-21
@@ -32,10 +39,12 @@ for base in ${WORK:+"$WORK"} "/local/$USER" "/tmp/$USER"; do
     break
   fi
 done
+
 if [[ -z "$work" ]]; then
   echo "no writable node-local directory on $(hostname); exclude it with sbatch --exclude=$(hostname)"
   exit 1
 fi
+
 echo "work directory: $work on $(hostname)"
 trap 'rm -rf "$work"' EXIT
 
