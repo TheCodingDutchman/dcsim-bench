@@ -29,6 +29,8 @@ import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.multiple
+import com.github.ajalt.clikt.parameters.groups.OptionGroup
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.defaultLazy
 import com.github.ajalt.clikt.parameters.options.flag
@@ -37,6 +39,7 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.options.split
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
+import org.opendc.bench.experiments.searchIdealMemory
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridReading
 import org.opendc.bench.grid.GridWorkload
@@ -57,6 +60,9 @@ fun main(args: Array<String>) =
         InspectCommand(),
         MeasureCommand(),
         RecordingsCommand(),
+        ExperimentsCommand().subcommands(
+            FindMinMemoryCommand(),
+        ),
     ).main(args)
 
 class BenchCommand : CliktCommand(name = "dcsim-bench") {
@@ -113,47 +119,15 @@ class InspectCommand : CliktCommand(name = "inspect") {
 }
 
 class MeasureCommand : CliktCommand(name = "measure") {
-    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
-    private val out by option("--out").path(canBeFile = false).required()
-    private val work by option("--work", help = "where a point runs; node-local storage on a cluster").path(canBeFile = false)
-        .defaultLazy { out.resolve("work") }
-    private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
-    private val only by option("--only").split(",").default(emptyList())
-    private val histogram by option("--histogram").flag()
-    private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
-    private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
+    private val options by MeasureOptions()
 
     override fun help(context: Context): String = "Run every point of a grid the output does not hold yet, one JVM each."
 
     override fun run() {
-        val grid = usableGrid(gridFile)
-
-        val unknown = only.toSet() - grid.points().map { it.id }.toSet()
-        if (unknown.isNotEmpty()) {
-            throw CliktError("--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}")
-        }
-
-        // Ends the command with a plain message when a trace cannot be read; measure() would throw
-        shapesOf(grid.workloads, traces)
-
-        val job =
-            MeasureJob(
-                grid = grid,
-                tracesRoot = traces,
-                out = out,
-                work = work,
-                settings =
-                    RunSettings(
-                        timeout = Duration.ofMinutes(grid.pointTimeoutMinutes.toLong()),
-                        histogram = histogram,
-                        recordings = if (keepRecordings) Recordings.Keep(out.resolve("recordings")) else Recordings.Discard,
-                    ),
-                only = only.toSet(),
-                maxPoints = maxPoints,
-            )
+        val job = options.job()
 
         val written = measure(job)
-        echo("$written row(s) written under $out")
+        echo("$written row(s) written under ${job.out}")
     }
 }
 
@@ -166,6 +140,68 @@ class RecordingsCommand : CliktCommand(name = "recordings") {
     override fun run() {
         val rewritten = OutputFiles.rewriteFromRecordings(recordings, out)
         echo("$rewritten recording(s) re-read into $out")
+    }
+}
+
+class ExperimentsCommand : CliktCommand(name = "experiments") {
+    override fun help(context: Context): String = "Run a bundled experiment."
+
+    override fun run() = Unit
+}
+
+class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
+    private val options by MeasureOptions()
+    private val increaseAfterFound by option(
+        "--increase-after",
+        help = "after finding the minimum, raise the heap in steps to see what it does to the run time",
+    ).flag()
+
+    override fun help(context: Context): String = "Search for the minimum memory allocation for each grid point."
+
+    override fun run() {
+        val job = options.job()
+
+        val written = searchIdealMemory(job, increaseAfterFound)
+        echo("$written row(s) written under ${job.out}")
+    }
+}
+
+private class MeasureOptions : OptionGroup() {
+    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
+    private val out by option("--out").path(canBeFile = false).required()
+    private val work by option("--work", help = "where a point runs; node-local storage on a cluster").path(canBeFile = false)
+        .defaultLazy { out.resolve("work") }
+    private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
+    private val only by option("--only").split(",").default(emptyList())
+    private val histogram by option("--histogram").flag()
+    private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
+    private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
+
+    fun job(): MeasureJob {
+        val grid = usableGrid(gridFile)
+
+        val unknown = only.toSet() - grid.points().map { it.id }.toSet()
+        if (unknown.isNotEmpty()) {
+            throw CliktError("--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}")
+        }
+
+        // Ends the command with a plain message when a trace cannot be read; measure() would throw
+        shapesOf(grid.workloads, traces)
+
+        return MeasureJob(
+            grid = grid,
+            tracesRoot = traces,
+            out = out,
+            work = work,
+            settings =
+                RunSettings(
+                    timeout = Duration.ofMinutes(grid.pointTimeoutMinutes.toLong()),
+                    histogram = histogram,
+                    recordings = if (keepRecordings) Recordings.Keep(out.resolve("recordings")) else Recordings.Discard,
+                ),
+            only = only.toSet(),
+            maxPoints = maxPoints,
+        )
     }
 }
 

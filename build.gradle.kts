@@ -64,6 +64,18 @@ application {
     mainClass.set("org.opendc.bench.MainKt")
 }
 
+tasks.named<CreateStartScripts>("startScripts") {
+    doLast {
+        val script = windowsScript
+        script.writeText(
+            script.readText().replace(
+                Regex("""(?m)^set CLASSPATH=.*$"""),
+                """set CLASSPATH=%APP_HOME%\\lib\\*""",
+            ),
+        )
+    }
+}
+
 tasks.test {
     useJUnitPlatform()
     val log4jConfig = layout.projectDirectory.file("gradle/log4j2-test.xml").asFile
