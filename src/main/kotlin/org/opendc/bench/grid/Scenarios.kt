@@ -40,9 +40,7 @@ import org.opendc.sdk.model.workload.TraceWorkloadSpec
 import org.opendc.sdk.model.workload.WorkloadSpec
 
 private const val CORES_PER_HOST = 16
-
 private const val CORE_GHZ = 2
-
 private const val MEMORY_GIB = 128
 
 /**

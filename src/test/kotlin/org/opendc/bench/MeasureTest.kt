@@ -30,12 +30,11 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.points
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.StubRun
 import org.opendc.bench.probe.CodeComponent
-import org.opendc.bench.report.PointFiles
+import org.opendc.bench.report.OutputFiles
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -82,7 +81,7 @@ class MeasureTest {
         val components = out.resolve("components").listDirectoryEntries("*.csv").single()
         Files.delete(components)
 
-        val rewritten = PointFiles.rewrite(out.resolve("recordings"), out)
+        val rewritten = OutputFiles.rewriteFromRecordings(out.resolve("recordings"), out)
 
         assertEquals(1, rewritten)
         val lines = Files.readAllLines(components)
@@ -97,6 +96,7 @@ class MeasureTest {
 
         assertEquals(2, dir.resolve("out/rows").listDirectoryEntries().size)
         assertEquals(3, Files.readAllLines(dir.resolve("out/measurements.csv")).size)
+
         Files.delete(dir.resolve("out/measurements.csv"))
         assertEquals(0, measure(job))
         assertEquals(3, Files.readAllLines(dir.resolve("out/measurements.csv")).size, "a run that measures nothing still rebuilds the csv")

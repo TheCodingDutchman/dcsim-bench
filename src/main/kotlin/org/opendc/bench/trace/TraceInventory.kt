@@ -29,11 +29,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 private const val TABLE_TASKS = "tasks"
-
 private const val TABLE_FRAGMENTS = "fragments"
 
 private const val TASK_SUBMISSION_TIME = "submission_time"
-
 private const val TASK_DURATION = "duration"
 
 private const val MILLIS_PER_SECOND = 1000.0
@@ -64,14 +62,17 @@ fun inspectTrace(dir: Path): TraceReading {
             return TraceReading.Missing(table)
         }
     }
+
     val tasks = readFooter(dir, TABLE_TASKS)
     if (tasks is Footer.Failed) {
         return TraceReading.Unreadable(tasks.table, tasks.message)
     }
+
     val fragments = readFooter(dir, TABLE_FRAGMENTS)
     if (fragments is Footer.Failed) {
         return TraceReading.Unreadable(fragments.table, fragments.message)
     }
+
     check(tasks is Footer.Read && fragments is Footer.Read)
     return TraceReading.Readable(TraceShape(tasks.rows, fragments.rows, tasks.spanSeconds))
 }
@@ -107,6 +108,7 @@ private fun spanSeconds(columns: List<ColumnChunkMetaData>): Double {
     if (submissions.isEmpty() || durations.isEmpty()) {
         return 0.0
     }
+
     val firstSubmission = submissions.minOf { it.statistics.genericGetMin().toLong() }
     val lastSubmission = submissions.maxOf { it.statistics.genericGetMax().toLong() }
     val longestDuration = durations.maxOf { it.statistics.genericGetMax().toLong() }

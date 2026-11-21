@@ -72,12 +72,14 @@ data class RunSettings(
 )
 
 /**
- * Runs [point] once in a fresh JVM of its own, seeing the whole node, and measures it from outside:
- * the exit, the wall clock, `/proc` while it runs, the recording and the files it left. The run's
- * output streams into the workspace while it runs, so a chatty run does not write to the output
- * directory on the clock; of it, [log] keeps the last [LOG_TAIL_LINES] lines of a finished run and
- * all of a run that was not. The workspace is removed afterwards whatever happened, and a run still
- * alive is killed.
+ * Runs [point] once in a fresh JVM of its own, which sees the whole node, and measures that JVM from
+ * outside: its exit, its wall time, `/proc` while it runs, its recording and the files it leaves.
+ *
+ * The run's output streams into the workspace, so that a chatty run does not write to the output
+ * directory while it is timed. Afterwards [log] gets the last [LOG_TAIL_LINES] lines of a finished
+ * run, and every line of a run that failed or was killed.
+ *
+ * The workspace is removed whatever happens, and a run that is still alive is killed.
  */
 fun runPoint(
     point: GridPoint,
@@ -91,6 +93,7 @@ fun runPoint(
     env: Map<String, String> = emptyMap(),
 ): Measurement {
     val workspace = prepareWorkspace(point.scenario(), tracesRoot, workDir)
+
     try {
         val predicted = shippedPrediction(point, shape)
         val heap = heapMb(point.heap, predicted.peakMemoryMb)
@@ -103,6 +106,7 @@ fun runPoint(
                 runMain = runMain,
                 request = workspace.request,
             )
+
         val startedAt = Instant.now()
         val startNanos = System.nanoTime()
         val process =
@@ -121,6 +125,7 @@ fun runPoint(
             }
             val wallSeconds = (System.nanoTime() - startNanos) / NANOS_PER_SECOND
             val memory = sampling.stop()
+
             val measurement =
                 Measurement(
                     point = point,
@@ -191,10 +196,12 @@ private fun publishLog(
         return
     }
     Files.createDirectories(log.toAbsolutePath().parent)
+
     if (end !is RunEnd.Finished) {
         Files.copy(source, log, StandardCopyOption.REPLACE_EXISTING)
         return
     }
+
     val tail = ArrayDeque<String>(LOG_TAIL_LINES)
     Files.lines(source).use { lines ->
         lines.forEach { line ->
@@ -230,6 +237,7 @@ private fun runEnd(
     if (!finished) {
         return RunEnd.TimedOut
     }
+
     val reason = exitReasonOf(exitCode)
     return if (reason == ExitReason.OK) cleanExit(simulated) else RunEnd.Exited(reason)
 }

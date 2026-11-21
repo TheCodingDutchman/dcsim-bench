@@ -26,11 +26,9 @@ import kotlinx.serialization.json.Json
 import mu.KotlinLogging
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.points
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
-import org.opendc.bench.report.MeasurementCsv
-import org.opendc.bench.report.PointFiles
+import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
@@ -90,8 +88,9 @@ data class MeasureJob(
 )
 
 /**
- * Runs every point and repeat of the grid that has no row yet, writing its row and its files after
- * each, rebuilds the merged CSV however it ends, and returns how many rows it wrote.
+ * Runs every point and repeat of the grid that has no row yet, and writes the row and the series of
+ * each run as soon as it ends. Rebuilds the merged CSV however the campaign ends, and returns how
+ * many rows it wrote.
  */
 fun measure(job: MeasureJob): Int {
     val shapes =
@@ -99,13 +98,15 @@ fun measure(job: MeasureJob): Int {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
-    val done = MeasurementCsv.doneKeys(job.out)
+    val done = OutputFiles.doneKeys(job.out)
     var written = 0
+
     try {
         for (point in job.grid.points()) {
             if (job.only.isNotEmpty() && point.id !in job.only) {
                 continue
             }
+
             for (repeat in 1..job.grid.repeats) {
                 if (written >= job.maxPoints) {
                     return written
@@ -113,6 +114,7 @@ fun measure(job: MeasureJob): Int {
                 if ("${point.id}#$repeat" in done) {
                     continue
                 }
+
                 logger.info { "Running ${point.id} (repeat $repeat)" }
                 val measurement =
                     runPoint(
@@ -125,14 +127,16 @@ fun measure(job: MeasureJob): Int {
                         log = job.out.resolve("logs").resolve("${point.id}-$repeat.log"),
                         runMain = job.runMain,
                     )
-                MeasurementCsv.writeRow(job.out, measurement)
-                PointFiles.write(job.out, measurement)
+
+                OutputFiles.writeRow(job.out, measurement)
+                OutputFiles.writeSeries(job.out, measurement)
                 written += 1
                 logger.info { "${point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
             }
         }
     } finally {
-        MeasurementCsv.merge(job.out)
+        OutputFiles.mergeRows(job.out)
     }
+
     return written
 }

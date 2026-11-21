@@ -38,9 +38,7 @@ import kotlin.system.exitProcess
 private val logger = KotlinLogging.logger {}
 
 private const val NANOS_PER_SECOND = 1e9
-
 private const val KB_PER_MB = 1024.0
-
 private const val BYTES_PER_MB = 1024.0 * 1024.0
 
 private val WHITESPACE = Regex("\\s+")
@@ -49,7 +47,7 @@ fun main(args: Array<String>): Unit = exitProcess(runScenario(Path.of(args.singl
 
 /**
  * Simulates the [RunRequest] in [file] once, on one fork-join worker, and returns the code to exit
- * with. What it yields lands beside [file], the peak report last and however the run ended.
+ * with. Its results land beside [file]. The peak report is written last, however the run ended.
  */
 fun runScenario(file: Path): Int {
     val code = simulate(file)
@@ -68,11 +66,13 @@ private fun simulate(file: Path): Int {
             logger.error(e) { "The request at $file could not be decoded" }
             return EXIT_INVALID_SPEC
         }
+
     val issues = request.scenario.validate()
     if (issues.isNotEmpty()) {
         logger.error { "The scenario does not validate: ${issues.joinToString { "${it.path} ${it.message}" }}" }
         return EXIT_INVALID_SPEC
     }
+
     return try {
         val openDc =
             OpenDC
@@ -81,9 +81,11 @@ private fun simulate(file: Path): Int {
                 .output(file.resolveSibling(OUTPUT_DIR))
                 .parallelism(1)
                 .build()
+
         val started = System.nanoTime()
         openDc.simulate(request.scenario)
         val simulated = Simulated(seconds = (System.nanoTime() - started) / NANOS_PER_SECOND)
+
         Files.writeString(file.resolveSibling(SIMULATED_FILE), SdkJson.json.encodeToString(Simulated.serializer(), simulated))
         EXIT_OK
     } catch (e: Throwable) {
@@ -106,6 +108,7 @@ private fun peakMemory(): PeakMemory {
     if (!status.exists()) {
         return PeakMemory.Unmeasured
     }
+
     val residentKb =
         status.readLines().firstOrNull { it.startsWith("VmHWM:") }?.split(WHITESPACE)?.getOrNull(1)?.toDoubleOrNull()
             ?: return PeakMemory.Unmeasured
@@ -114,5 +117,6 @@ private fun peakMemory(): PeakMemory {
             .getMemoryPoolMXBeans()
             .filter { it.type == MemoryType.HEAP }
             .sumOf { it.peakUsage?.used ?: 0L }
+
     return PeakMemory.Measured(residentMb = residentKb / KB_PER_MB, liveHeapMb = liveHeap / BYTES_PER_MB)
 }

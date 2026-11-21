@@ -26,19 +26,13 @@ import org.opendc.bench.trace.TraceShape
 import org.opendc.sdk.model.telemetry.OutputFileSpec
 
 private const val BASE_MEMORY_MB = 80.0
-
 private const val MEMORY_PER_HOST_MB = 0.03
-
 private const val MEMORY_PER_MILLION_FRAGMENTS_MB = 80.0
-
 private const val MEMORY_PER_MILLION_TASKS_MB = 2500.0
 
 private const val BASE_SECONDS = 2.0
-
 private const val LOAD_SECONDS_PER_MILLION_FRAGMENTS = 1.2
-
 private const val SIMULATE_SECONDS_PER_MILLION_FRAGMENTS = 1.6
-
 private const val SECONDS_PER_MILLION_TASKS = 1800.0
 
 private const val EXPORT_COST_PER_HOST = 0.005
@@ -47,7 +41,6 @@ private const val EXPORT_COST_PER_HOST = 0.005
 private const val DEFAULT_EXPORT_INTERVAL_MS = 300_000L
 
 private const val MILLION = 1_000_000.0
-
 private const val MS_PER_MINUTE = 60_000L
 
 /** What a run is expected to cost: the most heap it holds, and its seconds on a core of its own. */
@@ -86,6 +79,7 @@ private fun exportMultiplier(point: GridPoint): Double {
     if (OutputFileSpec.HOST !in point.tables.files) {
         return 1.0
     }
+
     val intervalMs = (point.exportIntervalMinutes * MS_PER_MINUTE).coerceAtLeast(1L)
     return 1.0 + EXPORT_COST_PER_HOST * point.hosts * (DEFAULT_EXPORT_INTERVAL_MS.toDouble() / intervalMs)
 }

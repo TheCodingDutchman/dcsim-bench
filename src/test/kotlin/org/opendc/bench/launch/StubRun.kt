@@ -53,19 +53,24 @@ object StubRun {
     fun main(args: Array<String>) {
         val request = Path.of(args.single())
         SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(request))
+
         val held = ArrayList<ByteArray>()
         repeat(setting("STUB_ALLOC_MB", 64)) { held += ByteArray(1 shl 20) }
         System.gc()
+
         repeat(setting("STUB_LOG_LINES", 0)) { println("stub log line $it") }
         val output = Files.createDirectories(request.resolveSibling(OUTPUT_DIR))
         Files.write(output.resolve("stub.bin"), ByteArray(OUTPUT_BYTES))
         Thread.sleep(setting("STUB_SLEEP_MS", 300).toLong())
+
         val exit = setting("STUB_EXIT", EXIT_OK)
         if (exit == EXIT_OK && setting("STUB_SIMULATED", 1) == 1) {
             val simulated = SdkJson.json.encodeToString(Simulated.serializer(), Simulated(SIMULATE_SECONDS))
             Files.writeString(request.resolveSibling(SIMULATED_FILE), simulated)
         }
         Files.writeString(request.resolveSibling(PEAK_MEMORY_FILE), SdkJson.json.encodeToString(PeakMemory.serializer(), PEAK))
+
+        // Keeps the held heap reachable until the exit
         check(held.isNotEmpty())
         exitProcess(exit)
     }

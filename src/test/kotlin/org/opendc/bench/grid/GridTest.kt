@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test
  * A grid is only useful if every point can be traced back to the one setting it varies, and if a
  * restart finds the same ids it left behind.
  */
-class PointsTest {
+class GridTest {
     private val surf = GridTrace(name = "surf", path = "traces/surf", hosts = listOf(100, 500))
     private val borg = GridTrace(name = "borg", path = "traces/borg", hosts = listOf(1000))
     private val grid = Grid(traces = listOf(surf, borg))

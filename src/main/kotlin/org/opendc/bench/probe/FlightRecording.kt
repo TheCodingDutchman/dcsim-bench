@@ -37,9 +37,9 @@ import java.time.Instant
 enum class CodeComponent { LOADING, SIMULATING, COLLECTING, WRITING, OTHER }
 
 /**
- * A parquet writer thread is writing whatever it shows, since the codec frames under it name no
- * OpenDC package. On any other thread the first frame from the top that belongs to a known part
- * decides, however deep it sits; JDK and library frames never do.
+ * A sample on a parquet writer thread always counts as writing, since the codec frames on that
+ * thread name no OpenDC package. On any other thread, the topmost frame that belongs to a known
+ * part decides, however deep it sits; JDK and library frames are skipped.
  */
 fun componentOf(
     thread: String,
@@ -111,13 +111,17 @@ fun recordingFlags(
     if (histogram) {
         options += "jdk.ObjectCountAfterGC#enabled=true"
     }
+
     return listOf(
         "-XX:FlightRecorderOptions:repository=${repository.toAbsolutePath()}",
         "-XX:StartFlightRecording:" + options.joinToString(","),
     )
 }
 
-/** The dump when the JVM wrote one; otherwise whatever chunks it left in [repository], a chunk cut short counted up to the cut. */
+/**
+ * Reads the dump when the JVM wrote one. Otherwise reads the chunks the JVM left in [repository];
+ * a chunk that was cut short counts up to the cut.
+ */
 fun readRecording(
     dump: Path,
     repository: Path,
@@ -127,13 +131,14 @@ fun readRecording(
     if (Files.isRegularFile(dump) && fold.addFile(dump)) {
         return RecordingReading.Read(fold.summary())
     }
+
     val chunks = chunksIn(repository).count { fold.addFile(it) }
     return if (chunks == 0) RecordingReading.Absent else RecordingReading.Read(fold.summary())
 }
 
 /**
- * A dump a run kept, read on its own. Its heap timeline counts from the epoch, since the run's start is gone with it,
- * so only what does not depend on time, the component shares and the histogram, is meaningful.
+ * Reads a dump that a run kept. The start of that run is no longer known, so the times of the heap
+ * timeline mean nothing here; the component shares and the histogram do not depend on time and hold.
  */
 fun readKeptRecording(file: Path): RecordingReading {
     val fold = RecordingFold(Instant.EPOCH)
@@ -164,6 +169,7 @@ private class RecordingFold(private val startedAt: Instant) {
             } catch (e: IOException) {
                 return false
             }
+
         recording.use {
             try {
                 while (it.hasMoreEvents()) {
@@ -178,7 +184,10 @@ private class RecordingFold(private val startedAt: Instant) {
 
     fun add(event: RecordedEvent) {
         when (event.eventType.name) {
-            "jdk.GCHeapSummary" -> if (event.getString("when") == "After GC") heapAfterGc += event.getInt("gcId") to heapSample(event)
+            "jdk.GCHeapSummary" ->
+                if (event.getString("when") == "After GC") {
+                    heapAfterGc += event.getInt("gcId") to heapSample(event)
+                }
             "jdk.GarbageCollection" -> {
                 gcCount += 1
                 gcPauseSeconds += event.getDuration("sumOfPauses").toNanos() / NANOS_PER_SECOND
@@ -196,8 +205,13 @@ private class RecordingFold(private val startedAt: Instant) {
 
     fun summary(): RecordingSummary {
         val total = samples.values.sum().toDouble()
+
+        // The fullest collection is the one with the most heap in use, or with the most bytes counted when no heap summary names it
         val counted = heapAfterGc.filter { it.first in histograms }
-        val fullest = counted.maxByOrNull { it.second.usedMb }?.first ?: histograms.maxByOrNull { it.value.sumOf(ClassBytes::bytes) }?.key
+        val fullest =
+            counted.maxByOrNull { it.second.usedMb }?.first
+                ?: histograms.maxByOrNull { it.value.sumOf(ClassBytes::bytes) }?.key
+
         return RecordingSummary(
             heapAfterGc = heapAfterGc.map { it.second },
             gcPauseSeconds = gcPauseSeconds,

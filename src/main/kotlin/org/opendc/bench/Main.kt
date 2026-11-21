@@ -39,11 +39,10 @@ import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import org.opendc.bench.grid.GridTrace
 import org.opendc.bench.grid.heapMb
-import org.opendc.bench.grid.points
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
-import org.opendc.bench.report.PointFiles
+import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
@@ -73,9 +72,11 @@ class PlanCommand : CliktCommand(name = "plan") {
     override fun run() {
         val grid = readGrid(gridFile)
         val shapes = shapesOf(grid.traces, traces)
+
         for ((name, shape) in shapes) {
-            echo("$name: ${shape.tasks} tasks, ${shape.fragments} fragments, ${shape.spanSeconds.format()} s of simulated time")
+            echo("$name: ${shape.describe()}")
         }
+
         val points = grid.points()
         for (point in points) {
             val predicted = shippedPrediction(point, shapes.getValue(point.trace.name))
@@ -84,6 +85,7 @@ class PlanCommand : CliktCommand(name = "plan") {
                     "  shipped model says ${predicted.cpuSeconds.format()} s and ${predicted.peakMemoryMb.format()} MB",
             )
         }
+
         echo("${points.size} points, ${grid.repeats} repeat(s) each")
     }
 }
@@ -121,7 +123,10 @@ class MeasureCommand : CliktCommand(name = "measure") {
 
     override fun run() {
         val grid = readGrid(gridFile)
+
+        // Ends the command with a plain message when a trace cannot be read; measure() would throw
         shapesOf(grid.traces, traces)
+
         val job =
             MeasureJob(
                 grid = grid,
@@ -137,6 +142,7 @@ class MeasureCommand : CliktCommand(name = "measure") {
                 only = only.toSet(),
                 maxPoints = maxPoints,
             )
+
         val written = measure(job)
         echo("$written row(s) written under $out")
     }
@@ -149,7 +155,7 @@ class RecordingsCommand : CliktCommand(name = "recordings") {
     override fun help(context: Context): String = "Re-read kept recordings and rewrite the components and histogram files they yield."
 
     override fun run() {
-        val rewritten = PointFiles.rewrite(recordings, out)
+        val rewritten = OutputFiles.rewriteFromRecordings(recordings, out)
         echo("$rewritten recording(s) re-read into $out")
     }
 }

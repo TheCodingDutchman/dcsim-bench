@@ -33,9 +33,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 const val RECORDING_FILE = "recording.jfr"
-
 const val RECORDING_REPOSITORY_DIR = "jfr"
-
 const val RUN_LOG_FILE = "run.log"
 
 /**
@@ -65,9 +63,11 @@ fun prepareWorkspace(
     val root = dir.toAbsolutePath()
     root.toFile().deleteRecursively()
     Files.createDirectories(root)
+
     val request = root.resolve(REQUEST_FILE)
     val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString())
     Files.writeString(request, SdkJson.json.encodeToString(RunRequest.serializer(), body))
+
     return Workspace(
         dir = root,
         request = request,

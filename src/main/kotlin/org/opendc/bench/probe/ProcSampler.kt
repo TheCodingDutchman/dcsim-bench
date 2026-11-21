@@ -64,6 +64,7 @@ fun parseStat(line: String): ThreadStat {
     val open = line.indexOf('(')
     val close = line.lastIndexOf(')')
     val fields = line.substring(close + 1).trim().split(' ')
+
     return ThreadStat(
         tid = line.substring(0, open).trim().toLong(),
         comm = line.substring(open + 1, close),
@@ -135,6 +136,7 @@ class ProcSampler(
                 rss += RssSample((System.nanoTime() - startedAt) / NANOS_PER_SECOND, kb / KB_PER_MB)
             }
         }
+
         val tasks = root.resolve("task")
         if (!Files.isDirectory(tasks)) {
             return
@@ -153,6 +155,7 @@ class ProcSampler(
         for (stat in latestByThread.values) {
             byThread.merge(stat.comm, stat.cpuTicks.toDouble() / ticksPerSecond, Double::plus)
         }
+
         return ProcSummary(rss.toList(), byThread, rss.maxOfOrNull { it.rssMb } ?: 0.0)
     }
 

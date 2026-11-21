@@ -166,12 +166,15 @@ class FlightRecordingTest {
         Recording(Configuration.getConfiguration("profile")).use { recording ->
             recording.enable("jdk.ObjectCountAfterGC")
             recording.start()
+
             val junk = ArrayList<ByteArray>()
             repeat(64) { junk += ByteArray(1 shl 20) }
             System.gc()
+
             val churn = arrayOfNulls<ByteArray>(4)
             repeat(400) { churn[it % churn.size] = ByteArray(1 shl 20) }
             Thread.sleep(100)
+
             recording.stop()
             recording.dump(file)
             assertTrue(junk.isNotEmpty() && churn.isNotEmpty())
