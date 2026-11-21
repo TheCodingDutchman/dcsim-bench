@@ -24,7 +24,7 @@ package org.opendc.bench.run
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import org.opendc.sdk.model.experiment.ScenarioSpec
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
 
 /** The measured JVM's entrypoint, started with the absolute path of a [RunRequest] file. */

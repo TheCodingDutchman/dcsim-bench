@@ -27,7 +27,7 @@ import org.opendc.bench.run.PEAK_MEMORY_FILE
 import org.opendc.bench.run.REQUEST_FILE
 import org.opendc.bench.run.RunRequest
 import org.opendc.bench.run.SIMULATED_FILE
-import org.opendc.sdk.model.experiment.ScenarioSpec
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
 import java.nio.file.Files
 import java.nio.file.Path

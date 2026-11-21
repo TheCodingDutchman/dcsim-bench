@@ -25,7 +25,7 @@ package org.opendc.bench.grid
 import org.opendc.sdk.model.dsl.ghz
 import org.opendc.sdk.model.dsl.gib
 import org.opendc.sdk.model.dsl.minutes
-import org.opendc.sdk.model.experiment.ScenarioSpec
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.resource.UriReference
 import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.telemetry.ExportSpec
@@ -59,8 +59,7 @@ fun GridPoint.scenario(): ScenarioSpec =
                 printFrequency = null,
                 filesToExport = tables.files,
             ),
-        runs = 1,
-        initialSeed = 0,
+        seed = 0,
         id = 0,
     )
 
