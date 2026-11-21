@@ -61,7 +61,6 @@ sealed interface RunEnd {
 /**
  * Everything one run of one point yielded, as measured from outside its JVM.
  *
- * @property heapMb The `-Xmx` the run's JVM ran under.
  * @property predicted What the shipped model predicts for this point.
  * @property peak What the run itself reported as it exited.
  */
@@ -70,7 +69,6 @@ data class Measurement(
     val repeat: Int,
     val shape: TraceShape,
     val activeProcessors: Int,
-    val heapMb: Int,
     val predicted: Prediction,
     val exitCode: Int,
     val end: RunEnd,

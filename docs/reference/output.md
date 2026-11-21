@@ -6,7 +6,7 @@ This page describes the files in it.
 ## Layout
 
 A run is named after its point and its number, as in
-`bitbrains-small-h8-i5m-all-s1.0-default-measure-1`.
+`bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m-1`.
 Every file of a run has that name.
 
 | Path | Contents |
@@ -28,6 +28,15 @@ the same time.
 A run that has a file in `rows/` counts as done, and `measure` skips it.
 To measure a run again, delete its file in `rows/`.
 
+### Results of an older version
+
+A row that an older version of dcsim-bench wrote has other columns.
+`measure` ignores such a row: the row does not count as done, and it is left out of
+`measurements.csv`.
+The plotting tool ignores it too.
+If a directory holds only such rows, the plotting tool stops and says so.
+After you upgrade dcsim-bench, use a new output directory.
+
 ## Columns of `measurements.csv`
 
 A cell is empty when dcsim-bench could not measure the value.
@@ -42,19 +51,26 @@ One MiB is 1024 × 1024 bytes.
 |---|---|
 | `point` | The name of the point. |
 | `repeat` | The number of the run, starting at 1. |
-| `trace` | The name of the trace. |
+| `reference` | `true` if the point has the first value on every axis other than the workload and the heap, and `false` if not. The figures use this column to find the [reference point](grid.md#the-reference-point) of a trace. |
+| `trace` | The name of the workload. |
 | `tasks` | The number of tasks in the trace. |
 | `fragments` | The number of fragments in the trace. |
 | `span_s` | The simulated time that the trace covers, in seconds. |
 | `hosts` | The number of hosts. |
+| `allocation_policy` | The name of the scheduler entry. |
+| `failure_model` | The name of the failure model entry. |
+| `checkpoint_model` | The name of the checkpoint model entry. |
 | `export_interval_s` | The time between two exports, in seconds. |
 | `tables` | The output tables that the run writes: `ALL`, `HOST_ONLY` or `NONE`. |
 | `sample_fraction` | The fraction of the trace that the run simulates. |
 | `loader` | The trace loader: `trace` or `efficient-trace`. |
 | `active_processors` | The number of processors that the run can use. |
 | `collector` | The garbage collector. |
-| `heap_mb` | The maximum heap size of the run. |
-| `heap_factor` | The factor of a point from `heapFactors`. Empty for every other point. |
+| `heap_mb` | The maximum heap size of the run. This is the value of the point on the heap axis, `maxHeapMb`. |
+
+The columns `allocation_policy`, `failure_model` and `checkpoint_model` hold the names that the
+[grid file](grid.md#schedulers-failures-and-checkpoints) gives to its entries.
+The spec of an entry is not in the results.
 
 ### The prediction
 
@@ -66,6 +82,8 @@ One MiB is 1024 × 1024 bytes.
 OpenDC can estimate the cost of a simulation before it runs it.
 dcsim-bench contains a fixed copy of that estimator, so that you can compare its predictions
 with the measurements.
+For a point with failures or checkpoints, the predicted time includes the surcharge that the
+estimator adds for them.
 
 ### Time
 
@@ -124,6 +142,8 @@ The four shares say where these samples fell, and they add up to 1.
 
 A run with exit code 0 also gets the reason `UNKNOWN` if it did not report the time of its
 simulation.
+A JVM that could not start, for example because its heap is too small, gets the reason
+`UNKNOWN` too.
 
 ## Files of a run
 

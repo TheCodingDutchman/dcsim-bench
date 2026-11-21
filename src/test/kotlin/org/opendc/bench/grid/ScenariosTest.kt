@@ -23,35 +23,47 @@
 package org.opendc.bench.grid
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.dsl.hours
+import org.opendc.sdk.model.dsl.minutes
+import org.opendc.sdk.model.failure.FailurePrefabSpec
+import org.opendc.sdk.model.failure.NoFailureSpec
+import org.opendc.sdk.model.failure.PrefabFailureSpec
 import org.opendc.sdk.model.resource.UriReference
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
+import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
 import org.opendc.sdk.model.workload.EfficientTraceWorkloadSpec
 import org.opendc.sdk.model.workload.TraceWorkloadSpec
 
 /** A point is only measured correctly if the scenario its run simulates is the point, setting for setting. */
 class ScenariosTest {
-    private val trace = GridTrace(name = "surf", path = "traces/surf", hosts = listOf(100))
+    private val workload = GridWorkload(name = "surf", path = "traces/surf")
 
-    private fun point(
-        hosts: Int = 100,
-        interval: Int = 5,
-        tables: TableSet = TableSet.ALL,
-        sample: Double = 1.0,
-        efficient: Boolean = false,
-    ) = GridPoint(
-        trace = trace.copy(efficient = efficient),
-        hosts = hosts,
-        exportIntervalMinutes = interval,
-        tables = tables,
-        sampleFraction = sample,
-        collector = Collector.DEFAULT,
-        heap = HeapChoice.Measure(1024),
-    )
+    private val coreMem = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem))
+    private val g5k = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp))
+    private val hourly = GridCheckpoint("hourly", CheckpointModelSpec(interval = 1.hours, duration = 5.minutes))
+
+    private val point =
+        GridPoint(
+            workload = workload,
+            hosts = 100,
+            allocationPolicy = GridPolicy("mem", PrefabAllocationPolicySpec()),
+            failureModel = GridFailure("nofail", NoFailureSpec),
+            checkpointModel = GridCheckpoint("nockpt"),
+            exportIntervalMinutes = 5,
+            tables = TableSet.ALL,
+            sampleFraction = 1.0,
+            collector = Collector.DEFAULT,
+            maxHeapMb = 1024,
+            reference = true,
+        )
 
     @Test
     fun `hosts and export settings follow the point`() {
-        val scenario = point(hosts = 42, interval = 30, tables = TableSet.HOST_ONLY, sample = 0.5).scenario()
+        val scenario = point.copy(hosts = 42, exportIntervalMinutes = 30, tables = TableSet.HOST_ONLY, sampleFraction = 0.5).scenario()
 
         val hosts =
             scenario.topology.datacenters.orEmpty().sumOf { dc ->
@@ -66,7 +78,7 @@ class ScenariosTest {
 
     @Test
     fun `the trace path is the source, simulated once from seed zero as scenario zero`() {
-        val scenario = point().scenario()
+        val scenario = point.scenario()
 
         assertEquals(UriReference("traces/surf"), (scenario.workload as TraceWorkloadSpec).source)
         assertEquals(1, scenario.runs)
@@ -76,13 +88,37 @@ class ScenariosTest {
 
     @Test
     fun `an efficient trace uses the efficient loader`() {
-        val workload = point(efficient = true).scenario().workload
+        val workload = point.copy(workload = workload.copy(efficient = true)).scenario().workload
 
         assertEquals(UriReference("traces/surf"), (workload as EfficientTraceWorkloadSpec).source)
     }
 
     @Test
-    fun `the scenario validates`() {
-        assertEquals(emptyList<Any>(), point().scenario().validate())
+    fun `the policy, the failure model and the checkpoint model are the specs of the point's entries`() {
+        val scenario = point.copy(allocationPolicy = coreMem, failureModel = g5k, checkpointModel = hourly).scenario()
+
+        assertEquals(coreMem.spec, scenario.allocationPolicy)
+        assertEquals(g5k.spec, scenario.failureModel)
+        assertEquals(hourly.spec, scenario.checkpointModel)
+    }
+
+    @Test
+    fun `a checkpoint entry without a spec is a scenario without checkpointing`() {
+        assertNull(point.scenario().checkpointModel)
+    }
+
+    @Test
+    fun `the collector and the heap belong to the JVM and leave the scenario as it is`() {
+        val elsewhere = point.copy(collector = Collector.SERIAL, maxHeapMb = 64, reference = false)
+
+        assertEquals(point.scenario(), elsewhere.scenario())
+    }
+
+    @Test
+    fun `the scenario validates, with and without a failure model and a checkpoint model`() {
+        val loaded = point.copy(allocationPolicy = coreMem, failureModel = g5k, checkpointModel = hourly)
+
+        assertEquals(emptyList<Any>(), point.scenario().validate())
+        assertEquals(emptyList<Any>(), loaded.scenario().validate())
     }
 }

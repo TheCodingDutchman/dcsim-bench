@@ -2,8 +2,8 @@
 
 dcsim-bench measures how much time and memory an [OpenDC](https://opendc.org) simulation needs.
 
-You list the workload traces and the settings you want to measure in a file.
-dcsim-bench runs each combination as a simulation of its own and records what that simulation
+You list the workload traces and the values to try for each setting in a file.
+dcsim-bench runs every combination as a simulation of its own and records what that simulation
 cost.
 
 ## What it records
@@ -25,10 +25,12 @@ A plotting tool turns them into figures, such as the measured memory against the
 This documentation uses three terms throughout.
 
 Grid
-:   A JSON file that names the traces and the settings to measure.
+:   A JSON file that lists the values to try on each axis.
+    An axis is one thing that can differ between two simulations, such as the trace, the number
+    of hosts, the scheduler or the maximum heap size.
 
 Point
-:   One trace with one value for every setting.
+:   One value for every axis.
 
 Run
 :   One simulation of a point.
@@ -39,10 +41,12 @@ Each run happens in a Java virtual machine (JVM) of its own.
 Nothing else runs in that JVM, so everything dcsim-bench measures belongs to that one simulation.
 dcsim-bench watches the JVM from the outside and reads the files that the JVM leaves behind.
 
-A grid does not combine every setting with every other setting.
-For each trace it has a *base point* that uses the default settings.
-Every other point changes one setting of the base point.
-This keeps the number of runs small and shows the effect of each setting on its own.
+The axes of a grid are independent of each other.
+dcsim-bench combines every value on one axis with every value on the other axes.
+An OpenDC experiment combines its topologies, workloads, policies and failure models in the
+same way.
+The number of points therefore grows fast when you add values.
+The `plan` command shows the number before anything runs.
 
 ## Where to go next
 

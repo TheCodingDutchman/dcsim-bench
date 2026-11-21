@@ -31,9 +31,11 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.Fixtures
 import org.opendc.bench.grid.Collector
+import org.opendc.bench.grid.GridCheckpoint
+import org.opendc.bench.grid.GridFailure
 import org.opendc.bench.grid.GridPoint
-import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.HeapChoice
+import org.opendc.bench.grid.GridPolicy
+import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.probe.RecordingReading
 import org.opendc.bench.probe.recordingFlags
@@ -46,6 +48,8 @@ import org.opendc.bench.run.JVM_OUT_OF_MEMORY
 import org.opendc.bench.run.PeakMemory
 import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.trace.TraceShape
+import org.opendc.sdk.model.failure.NoFailureSpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -63,19 +67,24 @@ class PointRunTest {
 
     private val point =
         GridPoint(
-            trace = GridTrace(name = "bb", path = "bitbrains-small", hosts = listOf(8)),
+            workload = GridWorkload(name = "bb", path = "bitbrains-small"),
             hosts = 8,
+            allocationPolicy = GridPolicy("mem", PrefabAllocationPolicySpec()),
+            failureModel = GridFailure("nofail", NoFailureSpec),
+            checkpointModel = GridCheckpoint("nockpt"),
             exportIntervalMinutes = 5,
             tables = TableSet.HOST_ONLY,
             sampleFraction = 1.0,
             collector = Collector.DEFAULT,
-            heap = HeapChoice.Measure(512),
+            maxHeapMb = 512,
+            reference = true,
         )
 
     private fun run(
         settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
         runMain: String = StubRun::class.java.name,
         env: Map<String, String> = emptyMap(),
+        point: GridPoint = this.point,
     ) = runPoint(
         point = point,
         repeat = 1,
@@ -97,7 +106,7 @@ class PointRunTest {
         assertEquals(StubRun.PEAK, measurement.peak)
         assertEquals(StubRun.OUTPUT_BYTES.toLong(), measurement.outputBytes)
         assertTrue(measurement.wallSeconds > 0.0)
-        assertEquals(512, measurement.heapMb)
+        assertEquals(point, measurement.point)
         assertEquals(Runtime.getRuntime().availableProcessors(), measurement.activeProcessors, "the run sees the whole node")
         val recording = measurement.recording as RecordingReading.Read
         assertTrue(recording.summary.heapAfterGc.isNotEmpty())
@@ -118,6 +127,14 @@ class PointRunTest {
         val measurement = run(env = mapOf("STUB_EXIT" to JVM_OUT_OF_MEMORY.toString()))
 
         assertEquals(3, measurement.exitCode)
+        assertEquals(RunEnd.Exited(ExitReason.OOM), measurement.end)
+    }
+
+    @Test
+    fun `the point's heap is the heap of the run, so one too small for the run ends as out of memory`() {
+        val measurement = run(point = point.copy(maxHeapMb = StubRun.HELD_MB / 2))
+
+        assertEquals(JVM_OUT_OF_MEMORY, measurement.exitCode)
         assertEquals(RunEnd.Exited(ExitReason.OOM), measurement.end)
     }
 

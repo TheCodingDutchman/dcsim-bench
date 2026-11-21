@@ -73,6 +73,24 @@ scp traces/profiler-grid.json $DAS:/var/scratch/$DAS_USER/dcsim-bench/grid.json
 The option `-R` makes `rsync` keep the path of each trace, so that the trace paths in the grid
 file still match.
 
+The grid file of this example gives each trace its own numbers of hosts, and one heap size:
+
+```json
+{
+  "workloads": [
+    { "name": "bitbrains-full", "path": "traces/solvinity/bitbrains-full", "hosts": [64, 256, 1024] },
+    { "name": "borg_day", "path": "traces/borg_day", "hosts": [200, 800] },
+    { "name": "surf", "path": "traces/surf", "hosts": [277, 1000] },
+    { "name": "borg_week", "path": "traces/borg_week", "hosts": [500, 1534] },
+    { "name": "marconi", "path": "traces/marconi", "hosts": [972] }
+  ],
+  "maxHeapMb": [48000],
+  "pointTimeoutMinutes": 30
+}
+```
+
+It has 3 + 2 + 2 + 2 + 1 = 10 points.
+
 ## 3. Unpack and check
 
 Log in to the head node with `ssh $DAS`, and run:
@@ -85,11 +103,12 @@ dcsim-bench/bin/dcsim-bench plan --grid grid.json --traces .
 ```
 
 `plan` runs no simulation, so you may run it on the head node.
-It fails if it cannot read one of your traces.
-Its last line shows the number of points, which you need in the next step:
+It fails if the grid file has a problem or if it cannot read one of your traces.
+Its last line shows the number of points, which you need in the next step.
+For the example grid, the last line is:
 
 ```text
-54 points, 1 repeat(s) each
+10 points, 1 repeat(s) each
 ```
 
 ## 4. Submit the jobs
@@ -104,7 +123,7 @@ export OUT=/var/scratch/$USER/dcsim-bench/out
 ```
 
 Then submit one job array that has one task for each point.
-Replace `<N>` with the number of points:
+Replace `<N>` with the number of points, which is 10 for the example grid:
 
 ```bash
 sbatch --time=00:40:00 --array=1-<N>%4 $BENCH_HOME/das5/profile.sbatch
@@ -195,7 +214,8 @@ A node in the default partition of DAS-5 has 16 cores and 64 GB of memory.
 A task has its node to itself.
 Two settings in the grid file should match this:
 
-- `measureHeapMb` sets the heap of most runs.
+- `maxHeapMb` lists the maximum heap sizes to try, in MiB.
+  The JVM also needs memory outside its heap, so keep the largest value well below 64 GB.
   A value of 48000 uses most of the memory of a node.
   A run then does not run out of heap only because the heap was set too small.
 - `pointTimeoutMinutes` sets the time limit of a run.

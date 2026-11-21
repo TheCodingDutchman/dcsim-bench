@@ -3,25 +3,42 @@
 from __future__ import annotations
 
 import math
-from functools import partial
+from functools import cache
+from itertools import product
+from pathlib import Path
 
 import pandas as pd
 
-DEFAULTS = {
+HEADER = (
+    "point,repeat,reference,trace,tasks,fragments,span_s,hosts,allocation_policy,failure_model,checkpoint_model,"
+    "export_interval_s,tables,sample_fraction,loader,active_processors,collector,heap_mb,predicted_heap_mb,"
+    "predicted_seconds,exit_code,exit_reason,wall_s,simulate_s,cpu_total_s,cpu_simulation_s,cpu_writer_s,cpu_gc_s,"
+    "cpu_jit_s,cpu_other_s,rss_peak_mb,vm_hwm_mb,heap_peak_used_mb,heap_after_gc_peak_mb,gc_pause_s,gc_count,"
+    "output_bytes,java_loading_share,java_simulating_share,java_exporting_share,java_other_share"
+)
+
+# The values of every axis of the test grid; the first value of an axis is its reference value
+AXES = {
+    "hosts": (16, 64),
+    "allocation_policy": ("mem", "core-mem"),
+    "failure_model": ("nofail", "g5k"),
+    "checkpoint_model": ("nockpt", "hourly"),
+    "export_interval_s": (300, 60),
+    "tables": ("ALL", "NONE", "HOST_ONLY"),
+    "sample_fraction": (1.0, 0.1),
+    "collector": ("DEFAULT", "SERIAL", "G1"),
+    "heap_mb": (4096, 1024, 256),
+}
+
+REFERENCE = {setting: values[0] for setting, values in AXES.items()}
+
+MEASURED = {
     "repeat": 1,
-    "trace": "surf",
     "tasks": 6295,
     "fragments": 2_323_475,
     "span_s": 604_800.0,
-    "hosts": 16,
-    "export_interval_s": 300,
-    "tables": "ALL",
-    "sample_fraction": 1.0,
     "loader": "trace",
     "active_processors": 16,
-    "collector": "DEFAULT",
-    "heap_mb": 8192,
-    "heap_factor": math.nan,
     "predicted_heap_mb": 280.0,
     "predicted_seconds": 21.0,
     "exit_code": 0,
@@ -47,37 +64,98 @@ DEFAULTS = {
     "java_other_share": 0.05,
 }
 
+# How much longer a run takes at a value than at the reference value of the same axis
+SLOWDOWN = {
+    "hosts": {64: 1.4},
+    "allocation_policy": {"core-mem": 1.1},
+    "failure_model": {"g5k": 1.2},
+    "checkpoint_model": {"hourly": 1.3},
+    "export_interval_s": {60: 1.8},
+    "tables": {"NONE": 0.7, "HOST_ONLY": 0.8},
+    "sample_fraction": {0.1: 0.3},
+    "heap_mb": {1024: 1.2},
+}
 
-def row(trace: str = DEFAULTS["trace"], **overrides) -> dict:
-    values = {**DEFAULTS, "trace": trace, **overrides}
-    heap = "measure" if math.isnan(values["heap_factor"]) else f"f{values['heap_factor']}"
-    point = (
-        f"{trace}-h{values['hosts']}-i{values['export_interval_s'] // 60}m-{values['tables'].lower()}"
-        f"-s{values['sample_fraction']}-{values['collector'].lower()}-{heap}"
+OUTPUT_BYTES = {"ALL": 9_000_000, "HOST_ONLY": 2_000_000, "NONE": 0}
+
+
+def row(trace: str = "surf", **overrides) -> dict:
+    """One run at the reference settings unless told otherwise, named and flagged as the profiler would."""
+    values = {**REFERENCE, **MEASURED, "trace": trace, **overrides}
+
+    values["point"] = (
+        f"{trace}-h{values['hosts']}-{values['allocation_policy']}-{values['failure_model']}"
+        f"-{values['checkpoint_model']}-i{values['export_interval_s'] // 60}m-{values['tables'].lower()}"
+        f"-s{values['sample_fraction']}-{values['collector'].lower()}-x{values['heap_mb']}m"
     )
-    return {"point": point, **values}
+    on_first_values = all(values[setting] == first for setting, first in REFERENCE.items() if setting != "heap_mb")
+    values.setdefault("reference", on_first_values)
+
+    return {column: values[column] for column in HEADER.split(",")}
+
+
+def measured(settings: dict, size: int, slower: float) -> dict:
+    """What a run of the grid measures: a setting costs the same whatever the other settings are."""
+    if settings["heap_mb"] == min(AXES["heap_mb"]):
+        return {"exit_code": 3, "exit_reason": "OOM", "wall_s": 2.0 * size, "simulate_s": math.nan}
+
+    slowdown = math.prod(SLOWDOWN.get(setting, {}).get(value, 1.0) for setting, value in settings.items())
+    exports = REFERENCE["export_interval_s"] // settings["export_interval_s"]
+
+    measurements = {
+        "wall_s": 5.0 * size * slowdown * slower,
+        "gc_pause_s": 0.3 * size * REFERENCE["heap_mb"] / settings["heap_mb"],
+        "rss_peak_mb": 450.0 if settings["collector"] == "SERIAL" else 600.0,
+        "output_bytes": OUTPUT_BYTES[settings["tables"]] * exports,
+    }
+
+    if settings["collector"] == "G1":
+        measurements |= {"exit_code": 21, "exit_reason": "SIMULATION_ERROR", "simulate_s": math.nan}
+
+    return measurements
+
+
+@cache
+def product_of_axes(traces: tuple[str, ...], repeats: int) -> pd.DataFrame:
+    """Built once per shape: the tests ask for the same grid many times."""
+    rows = []
+
+    for size, trace in enumerate(traces, start=1):
+        for values in product(*AXES.values()):
+            settings = dict(zip(AXES, values))
+
+            for repeat in range(1, repeats + 1):
+                slower = 1.0 + 0.1 * (repeat - 1)
+                run = measured(settings, size, slower)
+                rows.append(row(trace, repeat=repeat, fragments=MEASURED["fragments"] * size, **settings, **run))
+
+    return pd.DataFrame(rows)
 
 
 def grid_frame(traces: tuple[str, ...] = ("surf", "borg"), repeats: int = 1) -> pd.DataFrame:
-    """One base point per trace plus one point on every axis the profiler varies, each measured `repeats` times."""
-    rows = []
+    """Every combination of the axes for each trace, each measured `repeats` times.
 
-    for trace in traces:
-        for repeat in range(1, repeats + 1):
-            point = partial(row, trace, repeat=repeat)
-            slower = 1.0 + 0.1 * (repeat - 1)
+    Each trace is larger and slower than the one before. A run at the smallest heap runs out of memory,
+    and a run under G1 fails in the simulation.
+    """
+    return product_of_axes(traces, repeats).copy()
 
-            rows += [
-                point(wall_s=5.0 * slower),
-                point(hosts=64, wall_s=7.0 * slower),
-                point(export_interval_s=60, wall_s=9.0 * slower, output_bytes=45_000_000),
-                point(tables="NONE", wall_s=3.5 * slower, output_bytes=0),
-                point(tables="HOST_ONLY", wall_s=4.0 * slower, output_bytes=2_000_000),
-                point(sample_fraction=0.1, wall_s=1.5 * slower),
-                point(collector="SERIAL", rss_peak_mb=450.0),
-                point(heap_factor=1.0, heap_mb=280, exit_code=3, exit_reason="OOM", wall_s=2.0, simulate_s=math.nan),
-                point(heap_factor=2.0, heap_mb=560),
-                point(collector="G1", exit_code=21, exit_reason="SIMULATION_ERROR", simulate_s=math.nan),
-            ]
 
-    return pd.DataFrame(rows)
+def old_format(frame: pd.DataFrame) -> pd.DataFrame:
+    """The same runs as dcsim-bench wrote them before its grid became a product of axes."""
+    added_since = ["reference", "allocation_policy", "failure_model", "checkpoint_model"]
+    return frame.drop(columns=added_since).assign(heap_factor=math.nan)
+
+
+def write_csv(frame: pd.DataFrame, file: Path) -> None:
+    """As the profiler writes it: the reference flag is `true` or `false`."""
+    frame.assign(reference=frame["reference"].map({True: "true", False: "false"})).to_csv(file, index=False)
+
+
+def write_rows(frame: pd.DataFrame, directory: Path) -> None:
+    """One file per run under `rows`, as the profiler leaves them."""
+    (directory / "rows").mkdir(exist_ok=True)
+
+    for index in range(len(frame)):
+        run = frame.iloc[[index]]
+        write_csv(run, directory / "rows" / f"{run['point'].item()}-{run['repeat'].item()}.csv")

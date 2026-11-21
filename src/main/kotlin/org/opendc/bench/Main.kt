@@ -37,8 +37,10 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.options.split
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
-import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.heapMb
+import org.opendc.bench.grid.Grid
+import org.opendc.bench.grid.GridReading
+import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.readGrid
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
@@ -70,22 +72,24 @@ class PlanCommand : CliktCommand(name = "plan") {
     override fun help(context: Context): String = "List the points a grid expands to, with what each trace holds, and run nothing."
 
     override fun run() {
-        val grid = readGrid(gridFile)
-        val shapes = shapesOf(grid.traces, traces)
+        val grid = usableGrid(gridFile)
+        val shapes = shapesOf(grid.workloads, traces)
 
         for ((name, shape) in shapes) {
             echo("$name: ${shape.describe()}")
         }
 
+        // The DAS-5 job script takes the lines that hold " heap " for the points, so no other line may hold it
         val points = grid.points()
         for (point in points) {
-            val predicted = shippedPrediction(point, shapes.getValue(point.trace.name))
+            val predicted = shippedPrediction(point, shapes.getValue(point.workload.name))
             echo(
-                "${point.id}  heap ${heapMb(point.heap, predicted.peakMemoryMb)} MB" +
+                "${point.id}  heap ${point.maxHeapMb} MB" +
                     "  shipped model says ${predicted.cpuSeconds.format()} s and ${predicted.peakMemoryMb.format()} MB",
             )
         }
 
+        echo(grid.product())
         echo("${points.size} points, ${grid.repeats} repeat(s) each")
     }
 }
@@ -122,10 +126,15 @@ class MeasureCommand : CliktCommand(name = "measure") {
     override fun help(context: Context): String = "Run every point of a grid the output does not hold yet, one JVM each."
 
     override fun run() {
-        val grid = readGrid(gridFile)
+        val grid = usableGrid(gridFile)
+
+        val unknown = only.toSet() - grid.points().map { it.id }.toSet()
+        if (unknown.isNotEmpty()) {
+            throw CliktError("--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}")
+        }
 
         // Ends the command with a plain message when a trace cannot be read; measure() would throw
-        shapesOf(grid.traces, traces)
+        shapesOf(grid.workloads, traces)
 
         val job =
             MeasureJob(
@@ -160,11 +169,27 @@ class RecordingsCommand : CliktCommand(name = "recordings") {
     }
 }
 
+/** The grid in [file], or the end of the command with every problem of the file on a line of its own. */
+private fun usableGrid(file: Path): Grid =
+    when (val reading = readGrid(file)) {
+        is GridReading.Read -> reading.grid
+        is GridReading.Rejected ->
+            throw CliktError("$file is not a grid that can be measured:\n" + reading.problems.joinToString("\n") { "  $it" })
+    }
+
+/** How the points come about: the workload-host pairs, times each other axis that has more than one value. */
+private fun Grid.product(): String {
+    val pairs = workloadHostPairs()
+    val others = axisSizes().filterValues { it > 1 }.entries.joinToString("") { (key, size) -> " x $size $key" }
+
+    return "$pairs workload-host ${if (pairs == 1) "pair" else "pairs"}$others"
+}
+
 private fun shapesOf(
-    traces: List<GridTrace>,
+    workloads: List<GridWorkload>,
     root: Path,
 ): Map<String, TraceShape> =
-    when (val inventory = inventory(traces, root)) {
+    when (val inventory = inventory(workloads, root)) {
         is Inventory.Complete -> inventory.shapes
         is Inventory.Broken -> throw CliktError(describe(inventory))
     }

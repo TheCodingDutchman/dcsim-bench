@@ -24,7 +24,6 @@ package org.opendc.bench.launch
 
 import org.opendc.bench.grid.Collector
 import org.opendc.bench.grid.GridPoint
-import org.opendc.bench.grid.heapMb
 import org.opendc.bench.grid.scenario
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.probe.ProcSampler
@@ -95,11 +94,9 @@ fun runPoint(
     val workspace = prepareWorkspace(point.scenario(), tracesRoot, workDir)
 
     try {
-        val predicted = shippedPrediction(point, shape)
-        val heap = heapMb(point.heap, predicted.peakMemoryMb)
         val command =
             runCommand(
-                heapMb = heap,
+                heapMb = point.maxHeapMb,
                 collector = point.collector,
                 recording = recordingFlags(workspace.recording, workspace.recordingRepository, settings.histogram),
                 classpath = System.getProperty("java.class.path"),
@@ -132,8 +129,7 @@ fun runPoint(
                     repeat = repeat,
                     shape = shape,
                     activeProcessors = Runtime.getRuntime().availableProcessors(),
-                    heapMb = heap,
-                    predicted = predicted,
+                    predicted = shippedPrediction(point, shape),
                     exitCode = process.exitValue(),
                     end = runEnd(finished, process.exitValue(), workspace.simulated),
                     wallSeconds = wallSeconds,

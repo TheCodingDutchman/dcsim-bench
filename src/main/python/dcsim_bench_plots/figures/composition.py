@@ -1,4 +1,4 @@
-"""Each kind of object's share of the live heap at each trace's base point.
+"""Each kind of object's share of the live heap at each trace's reference point.
 
 One panel per trace; a bar turns from green to red as its kind takes over the heap.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from .. import style
-from ..data import Dataset, base_points
+from ..data import Dataset, reference_points
 
 NAME = "composition"
 
@@ -47,10 +47,10 @@ def heap_groups(histogram: pd.DataFrame) -> pd.Series:
 
 
 def heap_shares(data: Dataset) -> pd.DataFrame:
-    """Per trace at its base point, each kind's share of the listed live heap, in percent."""
+    """Per trace at its reference point, each kind's share of the listed live heap, in percent."""
     rows = {}
 
-    for run in base_points(data.measurements).itertuples():
+    for run in reference_points(data.measurements).itertuples():
         stem = f"{run.point}-{run.repeat}"
         if stem not in data.histograms:
             continue

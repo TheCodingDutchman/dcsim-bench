@@ -22,10 +22,9 @@
 
 package org.opendc.bench
 
-import kotlinx.serialization.json.Json
 import mu.KotlinLogging
 import org.opendc.bench.grid.Grid
-import org.opendc.bench.grid.GridTrace
+import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
 import org.opendc.bench.report.OutputFiles
@@ -33,12 +32,9 @@ import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
-import java.nio.file.Files
 import java.nio.file.Path
 
 private val logger = KotlinLogging.logger {}
-
-fun readGrid(file: Path): Grid = Json.decodeFromString(Grid.serializer(), Files.readString(file))
 
 /** Every trace of a grid read, or the first one that could not be. */
 sealed interface Inventory {
@@ -48,14 +44,14 @@ sealed interface Inventory {
 }
 
 fun inventory(
-    traces: List<GridTrace>,
+    workloads: List<GridWorkload>,
     tracesRoot: Path,
 ): Inventory {
     val shapes = mutableMapOf<String, TraceShape>()
-    for (trace in traces) {
-        when (val reading = inspectTrace(tracesRoot.resolve(trace.path))) {
-            is TraceReading.Readable -> shapes[trace.name] = reading.shape
-            is TraceReading.Missing, is TraceReading.Unreadable -> return Inventory.Broken(trace.name, reading)
+    for (workload in workloads) {
+        when (val reading = inspectTrace(tracesRoot.resolve(workload.path))) {
+            is TraceReading.Readable -> shapes[workload.name] = reading.shape
+            is TraceReading.Missing, is TraceReading.Unreadable -> return Inventory.Broken(workload.name, reading)
         }
     }
     return Inventory.Complete(shapes)
@@ -94,7 +90,7 @@ data class MeasureJob(
  */
 fun measure(job: MeasureJob): Int {
     val shapes =
-        when (val inventory = inventory(job.grid.traces, job.tracesRoot)) {
+        when (val inventory = inventory(job.grid.workloads, job.tracesRoot)) {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
@@ -120,7 +116,7 @@ fun measure(job: MeasureJob): Int {
                     runPoint(
                         point = point,
                         repeat = repeat,
-                        shape = shapes.getValue(point.trace.name),
+                        shape = shapes.getValue(point.workload.name),
                         tracesRoot = job.tracesRoot,
                         workDir = job.work.resolve(point.id),
                         settings = job.settings,

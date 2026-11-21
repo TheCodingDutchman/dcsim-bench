@@ -22,9 +22,9 @@ SERIAL = "SERIAL"
 def unused_share(frame: pd.DataFrame) -> pd.Series:
     """Per trace, the median share of the predicted heap left unused, in percent.
 
-    Only finished serial runs with an uncapped heap count.
+    Only finished serial runs under the largest heap of their trace count.
     """
-    runs = frame[(frame["exit_reason"] == FINISHED) & frame["heap_factor"].isna() & (frame["collector"] == SERIAL)]
+    runs = frame[(frame["exit_reason"] == FINISHED) & frame["uncapped"] & (frame["collector"] == SERIAL)]
     unused = (1 - runs["heap_after_gc_peak_mb"] / runs["predicted_heap_mb"]) * PERCENT
 
     return unused.groupby(runs["trace"]).median()

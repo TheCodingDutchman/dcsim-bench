@@ -28,12 +28,22 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.Fixtures
 import org.opendc.bench.grid.Collector
+import org.opendc.bench.grid.GridCheckpoint
+import org.opendc.bench.grid.GridFailure
 import org.opendc.bench.grid.GridPoint
-import org.opendc.bench.grid.GridTrace
-import org.opendc.bench.grid.HeapChoice
+import org.opendc.bench.grid.GridPolicy
+import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.grid.scenario
 import org.opendc.bench.run.RunRequest
+import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
+import org.opendc.sdk.model.dsl.hours
+import org.opendc.sdk.model.dsl.minutes
+import org.opendc.sdk.model.failure.FailurePrefabSpec
+import org.opendc.sdk.model.failure.NoFailureSpec
+import org.opendc.sdk.model.failure.PrefabFailureSpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
+import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 import org.opendc.sdk.model.serialization.SdkJson
 import java.nio.file.Files
 import java.nio.file.Path
@@ -43,16 +53,22 @@ class WorkspaceTest {
     @TempDir
     lateinit var dir: Path
 
-    private val scenario =
+    private val point =
         GridPoint(
-            trace = GridTrace(name = "bb", path = "bitbrains-small", hosts = listOf(8)),
+            workload = GridWorkload(name = "bb", path = "bitbrains-small"),
             hosts = 8,
+            allocationPolicy = GridPolicy("mem", PrefabAllocationPolicySpec()),
+            failureModel = GridFailure("nofail", NoFailureSpec),
+            checkpointModel = GridCheckpoint("nockpt"),
             exportIntervalMinutes = 5,
             tables = TableSet.HOST_ONLY,
             sampleFraction = 1.0,
             collector = Collector.DEFAULT,
-            heap = HeapChoice.Measure(512),
-        ).scenario()
+            maxHeapMb = 512,
+            reference = true,
+        )
+
+    private val scenario = point.scenario()
 
     private fun requestOf(workspace: Workspace): RunRequest =
         SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(workspace.request))
@@ -63,6 +79,20 @@ class WorkspaceTest {
 
         assertEquals(Fixtures.TRACES.toString(), request.inputs)
         assertEquals(scenario, request.scenario)
+    }
+
+    @Test
+    fun `a policy, a failure model and a checkpoint model reach the run as the point has them`() {
+        val loaded =
+            point.copy(
+                allocationPolicy = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem)),
+                failureModel = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp)),
+                checkpointModel = GridCheckpoint("hourly", CheckpointModelSpec(interval = 1.hours, duration = 5.minutes)),
+            ).scenario()
+
+        val request = requestOf(prepareWorkspace(loaded, Fixtures.TRACES, dir))
+
+        assertEquals(loaded, request.scenario)
     }
 
     @Test

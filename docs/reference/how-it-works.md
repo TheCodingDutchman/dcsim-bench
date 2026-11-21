@@ -25,7 +25,8 @@ For each run, the profiler does the following.
 
 1. It creates an empty working directory for the run and writes the file `run.json` into it.
    This file holds the scenario of the point and the path of the traces.
-2. It starts the JVM of the run with the heap size and the garbage collector of the point.
+2. It starts the JVM of the run with the maximum heap size and the garbage collector of the
+   point.
    The JVM records a Java Flight Recorder file while it runs.
 3. It reads the resident memory and the CPU time of each thread of the JVM from `/proc`, five
    times per second.
@@ -72,6 +73,9 @@ java -Xmx<heap>m -XX:+ExitOnOutOfMemoryError [-XX:+UseSerialGC | -XX:+UseG1GC | 
     -XX:StartFlightRecording:filename=<dir>/recording.jfr,settings=profile,dumponexit=true
     -cp <the jar files of dcsim-bench> org.opendc.bench.run.RunScenarioKt <dir>/run.json
 ```
+
+`<heap>` is the value of the point on the heap axis, `maxHeapMb` in the
+[grid file](grid.md#the-heap).
 
 The option `-XX:+ExitOnOutOfMemoryError` makes the JVM exit with code 3 when the heap is full.
 The profiler records this as the exit reason `OOM`.

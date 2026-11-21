@@ -47,6 +47,9 @@ object StubRun {
 
     const val OUTPUT_BYTES = 16
 
+    /** The heap a run holds unless `STUB_ALLOC_MB` says otherwise. */
+    const val HELD_MB = 64
+
     val PEAK = PeakMemory.Measured(residentMb = 100.0, liveHeapMb = 50.0)
 
     @JvmStatic
@@ -55,7 +58,7 @@ object StubRun {
         SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(request))
 
         val held = ArrayList<ByteArray>()
-        repeat(setting("STUB_ALLOC_MB", 64)) { held += ByteArray(1 shl 20) }
+        repeat(setting("STUB_ALLOC_MB", HELD_MB)) { held += ByteArray(1 shl 20) }
         System.gc()
 
         repeat(setting("STUB_LOG_LINES", 0)) { println("stub log line $it") }

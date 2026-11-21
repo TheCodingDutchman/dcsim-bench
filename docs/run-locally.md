@@ -15,21 +15,32 @@ dcsim-bench plan --grid src/main/resources/grids/public.json --traces .
 ```
 
 `plan` reads the grid and the traces. It runs no simulation.
-It prints one line for each trace, then one line for each point, then the number of points:
+It prints one line for each workload, then one line for each point, and then how many points
+the grid has:
 
 ```text
 bitbrains-small: 50 tasks, 276979 fragments, 4559244 s of simulated time
 ...
-bitbrains-small-h8-i5m-all-s1.0-default-measure  heap 8192 MB  shipped model says 3 s and 103 MB
+bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m  heap 4096 MB  shipped model says 3 s and 103 MB
 ...
-54 points, 1 repeat(s) each
+8 workload-host pairs x 2 tables x 3 maxHeapMb
+48 points, 1 repeat(s) each
 ```
 
-The name of a point lists its settings.
-The point above is the trace bitbrains-small on 8 hosts, with all output tables written every
-5 minutes.
-[Grid file](reference/grid.md) explains every part of the name.
+The name of a point lists its value on every axis of the grid.
+The point above is the trace bitbrains-small on 16 hosts, with the default scheduler, no
+failures and no checkpoints.
+It writes all output tables every 5 minutes and runs under a maximum heap of 4096 MiB.
+[Grid file](reference/grid.md#point-names) explains every part of the name.
 The end of the line is the time and memory that OpenDC predicts for the point.
+
+The last two lines show how many points the grid has.
+The example grid has four workloads on two numbers of hosts each, which makes 8 pairs.
+Each pair runs with two values of `tables` and under three values of `maxHeapMb`.
+That makes 8 × 2 × 3 = 48 points.
+
+The number of points grows fast when you add values to a grid.
+Always look at this number before you measure.
 
 The option `--traces` names the directory that the trace paths in the grid are relative to.
 
@@ -45,11 +56,15 @@ With `--max-points 5` it stops after five runs, which takes less than a minute.
 For each run it prints how the run ended and how long it took:
 
 ```text
-12:20:12 INFO  Measure - Running bitbrains-small-h8-i5m-all-s1.0-default-measure (repeat 1)
-12:20:15 INFO  Measure - bitbrains-small-h8-i5m-all-s1.0-default-measure: OK after 3.0 s
+12:20:12 INFO  Measure - Running bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m (repeat 1)
+12:20:15 INFO  Measure - bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m: OK after 3.0 s
 ...
 5 row(s) written under build/profiler
 ```
+
+If `build/profiler` holds results of an older version of dcsim-bench, choose a new output
+directory.
+[Output files](reference/output.md#results-of-an-older-version) explains why.
 
 ## Measure the rest
 
@@ -64,9 +79,14 @@ dcsim-bench measure --grid src/main/resources/grids/public.json --traces . \
 You can therefore stop it at any time and start it again later, and it continues where it
 stopped.
 
-Most points of the example grid take a few seconds, but some take several minutes.
+Most points of the example grid take a few seconds, and a few take about two minutes.
+The whole grid takes roughly a quarter of an hour.
 dcsim-bench stops a run that reaches the time limit of the grid, which is 30 minutes here, and
 records it with the exit reason `TIMEOUT`.
+
+The example grid tries three heap sizes.
+A run that does not fit into its heap ends with the exit reason `OOM`.
+This is a result like any other: it shows that this heap is too small for the simulation.
 
 The Gradle task `./gradlew profile` runs this same command for you.
 
@@ -107,11 +127,13 @@ uv run dcsim-bench-plots <output directory> <figures directory>
     dcsim-bench inspect <trace directory>...
     ```
 
-3. Write a grid file that names the traces.
+3. Write a grid file that lists your traces as its workloads.
    The easiest way is to copy the example grid and change it.
+   Set the numbers of hosts and the heap sizes that suit your traces.
    [Grid file](reference/grid.md) describes the format.
-4. Run `plan` and then `measure` as above.
+4. Run `plan` as above, and check the number of points.
    Set `--traces` to the directory that your trace paths are relative to.
+5. Run `measure` as above, into an output directory of its own.
 
 If your traces are not public, keep the traces and their grid file outside this repository.
 
@@ -123,7 +145,7 @@ If your traces are not public, keep the traces and their grid file outside this 
 | `--out <directory>` | The output directory. Required. |
 | `--traces <directory>` | The directory that the trace paths in the grid are relative to. The default is the current directory. |
 | `--work <directory>` | The directory for the temporary files of a run. The default is `work` in the output directory. |
-| `--only <point>,<point>,...` | Measure only the points with these names. |
+| `--only <point>,<point>,...` | Measure only the points with these names. A name that the grid does not have is an error. |
 | `--max-points <number>` | Stop after this many runs. |
 | `--histogram` | Also record which classes fill the heap. This slows the run down, because the JVM has to count the objects in each garbage collection. |
 | `--keep-recordings` | Keep the Java Flight Recorder file of each run, in `recordings` in the output directory. |
