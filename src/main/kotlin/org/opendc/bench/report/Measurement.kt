@@ -64,6 +64,7 @@ sealed interface RunEnd {
  * @property heapMb The `-Xmx` the run's JVM ran under.
  * @property predicted What the shipped model predicts for this point.
  * @property peak What the run itself reported as it exited.
+ * @property stem The file stem of this run's per-point files.
  */
 data class Measurement(
     val point: GridPoint,
@@ -79,10 +80,8 @@ data class Measurement(
     val peak: PeakMemory,
     val recording: RecordingReading,
     val outputBytes: Long,
+    val stem: String = "${point.id}-$repeat",
 ) {
     /** What a restart checks against to skip this run. */
     val key: String get() = "${point.id}#$repeat"
-
-    /** The file stem of this run's per-point files. */
-    val stem: String get() = "${point.id}-$repeat"
 }

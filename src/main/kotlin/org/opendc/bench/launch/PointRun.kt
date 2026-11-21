@@ -91,12 +91,14 @@ fun runPoint(
     log: Path,
     runMain: String = RUN_MAIN,
     env: Map<String, String> = emptyMap(),
+    heapOverrideMb: Int? = null,
 ): Measurement {
     val workspace = prepareWorkspace(point.scenario(), tracesRoot, workDir)
 
     try {
         val predicted = shippedPrediction(point, shape)
-        val heap = heapMb(point.heap, predicted.peakMemoryMb)
+        val heap = heapOverrideMb ?: heapMb(point.heap, predicted.peakMemoryMb)
+        val stem = if (heapOverrideMb != null) "${point.id}-${heap}MB-$repeat" else "${point.id}-$repeat"
         val command =
             runCommand(
                 heapMb = heap,
@@ -141,6 +143,7 @@ fun runPoint(
                     peak = peakReport(workspace.peakMemory),
                     recording = readRecording(workspace.recording, workspace.recordingRepository, startedAt),
                     outputBytes = bytesUnder(workspace.outputDir),
+                    stem = stem,
                 )
 
             keep(settings.recordings, workspace.recording, measurement.stem)

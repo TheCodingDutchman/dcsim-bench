@@ -37,6 +37,7 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.options.split
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
+import org.opendc.bench.experiments.searchIdealMemory
 import org.opendc.bench.grid.GridTrace
 import org.opendc.bench.grid.heapMb
 import org.opendc.bench.grid.shippedPrediction
@@ -55,6 +56,9 @@ fun main(args: Array<String>) =
         InspectCommand(),
         MeasureCommand(),
         RecordingsCommand(),
+        ExperimentsCommand().subcommands(
+            FindMinMemory()
+        )
     ).main(args)
 
 class BenchCommand : CliktCommand(name = "dcsim-bench") {
@@ -157,6 +161,55 @@ class RecordingsCommand : CliktCommand(name = "recordings") {
     override fun run() {
         val rewritten = OutputFiles.rewriteFromRecordings(recordings, out)
         echo("$rewritten recording(s) re-read into $out")
+    }
+}
+
+class ExperimentsCommand : CliktCommand(name = "experiments") {
+    override fun help(context: Context): String = "Run a bundled experiment."
+
+    override fun run() {
+        echoFormattedHelp()
+    }
+}
+
+class FindMinMemory : CliktCommand(name = "find-min-memory") {
+    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
+    private val out by option("--out").path(canBeFile = false).required()
+    private val work by option("--work", help = "where a point's launcher runs; node-local storage on a cluster").path(canBeFile = false)
+        .defaultLazy { out.resolve("work") }
+    private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
+    private val only by option("--only").split(",").default(emptyList())
+    private val histogram by option("--histogram").flag()
+    private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
+    private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
+    private val increaseAfterFound by option ("--increase-after", help = "Increments the allocated memory after finding the minimum memory to determine impact on runtime.").flag()
+
+    override fun help(context: Context): String = "Search for the minimum memory allocation for each grid point."
+
+    override fun run() {
+        val grid = readGrid(gridFile)
+
+        // Ends the command with a plain message when a trace cannot be read; measure() would throw
+        shapesOf(grid.traces, traces)
+
+        val job =
+            MeasureJob(
+                grid = grid,
+                tracesRoot = traces,
+                out = out,
+                work = work,
+                settings =
+                    RunSettings(
+                        timeout = Duration.ofMinutes(grid.pointTimeoutMinutes.toLong()),
+                        histogram = histogram,
+                        recordings = if (keepRecordings) Recordings.Keep(out.resolve("recordings")) else Recordings.Discard,
+                    ),
+                only = only.toSet(),
+                maxPoints = maxPoints,
+            )
+
+        val written = searchIdealMemory(job, increaseAfterFound)
+        echo("$written row(s) written under $out")
     }
 }
 
