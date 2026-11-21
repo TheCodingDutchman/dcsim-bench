@@ -25,8 +25,8 @@ package org.opendc.bench.grid
 import org.opendc.sdk.model.dsl.ghz
 import org.opendc.sdk.model.dsl.gib
 import org.opendc.sdk.model.dsl.minutes
-import org.opendc.sdk.model.experiment.ScenarioSpec
 import org.opendc.sdk.model.resource.UriReference
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.telemetry.ExportSpec
 import org.opendc.sdk.model.topology.ClusterSpec
 import org.opendc.sdk.model.topology.CpuSpec
@@ -60,8 +60,6 @@ fun GridPoint.scenario(): ScenarioSpec =
             ),
         failureModel = failureModel.spec,
         checkpointModel = checkpointModel.spec,
-        runs = 1,
-        initialSeed = 0,
         id = 0,
     )
 

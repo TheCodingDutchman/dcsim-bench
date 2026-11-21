@@ -38,10 +38,10 @@ import org.opendc.sdk.model.dsl.mib
 import org.opendc.sdk.model.dsl.minutes
 import org.opendc.sdk.model.dsl.ms
 import org.opendc.sdk.model.dsl.scenario
-import org.opendc.sdk.model.experiment.ScenarioSpec
 import org.opendc.sdk.model.failure.FailurePrefabSpec
 import org.opendc.sdk.model.failure.PrefabFailureSpec
 import org.opendc.sdk.model.resource.UriReference
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
 import org.opendc.sdk.model.telemetry.ExportSpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
@@ -149,15 +149,6 @@ class RunScenarioTest {
         assertTrue(Files.exists(dir.resolve(SIMULATED_FILE)), "the run returned from simulate()")
         val host = dir.resolve(OUTPUT_DIR).resolve("raw-output/0/seed=0/host.parquet")
         assertTrue(Files.size(host) > 0, host.toString())
-        assertPeakReported()
-    }
-
-    @Test
-    fun `a scenario that does not validate is an invalid spec and simulates nothing`() {
-        assertEquals(EXIT_INVALID_SPEC, runScenario(request(oneTask.copy(runs = 0))))
-
-        assertFalse(Files.exists(dir.resolve(SIMULATED_FILE)))
-        assertFalse(Files.exists(dir.resolve(OUTPUT_DIR)))
         assertPeakReported()
     }
 

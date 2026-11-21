@@ -81,8 +81,6 @@ class ScenariosTest {
         val scenario = point.scenario()
 
         assertEquals(UriReference("traces/surf"), (scenario.workload as TraceWorkloadSpec).source)
-        assertEquals(1, scenario.runs)
-        assertEquals(0, scenario.initialSeed)
         assertEquals(0, scenario.id)
     }
 
