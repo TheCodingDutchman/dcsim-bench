@@ -15,6 +15,9 @@
 # Keep the time limit a few minutes above the grid's pointTimeoutMinutes, because a job that
 # SLURM cancels writes no result.
 #
+# The arguments after the script name are the dcsim-bench command to run in place of `measure`,
+# such as `experiments find-min-memory --increase-after`.
+#
 # Required variables:
 #   BENCH_HOME       the unpacked bundle
 #   GRID             the grid file
@@ -48,6 +51,11 @@ fi
 echo "work directory: $work on $(hostname)"
 trap 'rm -rf "$work"' EXIT
 
+command=("$@")
+if [[ ${#command[@]} -eq 0 ]]; then
+  command=(measure)
+fi
+
 selection=(--max-points "${MAX_POINTS:-1}")
 if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   point=$(bin/dcsim-bench plan --grid "$GRID" --traces "$TRACES" | awk '/ heap /{print $1}' | sed -n "${SLURM_ARRAY_TASK_ID}p")
@@ -58,7 +66,7 @@ if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   selection=(--only "$point")
 fi
 
-bin/dcsim-bench measure \
+bin/dcsim-bench "${command[@]}" \
   --grid "$GRID" \
   --traces "$TRACES" \
   --out "$OUT" \

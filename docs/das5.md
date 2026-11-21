@@ -150,6 +150,23 @@ Put them in front of `sbatch` to use them:
     The time limit of the job must always be a few minutes longer than `pointTimeoutMinutes`,
     because a task that SLURM cancels writes no result.
 
+### Run an experiment
+
+The job script runs `measure` unless you give it another command.
+Put the command after the name of the script.
+The following array searches for the smallest heap of each point:
+
+```bash
+sbatch --time=00:40:00 --array=1-<N>%4 $BENCH_HOME/das5/profile.sbatch \
+    experiments find-min-memory --increase-after
+```
+
+A task runs the whole search for its point, and it writes the results only at the end.
+All the runs of a search must therefore fit into the time limit of one job.
+
+Give an experiment an output directory of its own.
+Its runs are named like the points of a grid, so they would mix with your measurements.
+
 ## 5. Wait, and resubmit until all results exist
 
 To see the tasks that are queued or running, and to count the results so far, run:

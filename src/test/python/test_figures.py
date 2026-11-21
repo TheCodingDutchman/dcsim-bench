@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from factory import grid_frame, old_format, row, write_csv
+from factory import SEARCH_MINIMUM, grid_frame, old_format, row, search_frame, write_csv
 from matplotlib.image import imread
 
 from dcsim_bench_plots import cli, figures
@@ -18,6 +18,10 @@ from dcsim_bench_plots.figures import (
     footprint,
     headroom,
     heap,
+    heap_matrix,
+    memory,
+    minimum,
+    slowdown,
     throughput,
     timeline,
     topology,
@@ -25,8 +29,9 @@ from dcsim_bench_plots.figures import (
 
 SHARES = {"LOADING": 0.15, "SIMULATING": 0.55, "COLLECTING": 0.05, "WRITING": 0.2, "OTHER": 0.05}
 
-# Composition needs histograms, which the plain dataset does not carry
-WITHOUT_HISTOGRAMS = [figure for figure in figures.ALL if figure.NAME != "composition"]
+# Two figures draw only the runs of searches, and composition needs histograms; the plain dataset has neither
+OF_SEARCHES = [minimum, slowdown]
+WITHOUT_HISTOGRAMS = [figure for figure in figures.ALL if figure.NAME != "composition" and figure not in OF_SEARCHES]
 
 
 def dataset(histograms: dict | None = None, repeats: int = 1) -> Dataset:
@@ -387,3 +392,84 @@ def test_timeline_drops_the_resident_sample_read_after_the_process_exited():
     cleaned = timeline.without_exit_sample(series)
 
     assert list(cleaned["mb"]) == [100.0, 60.0, 400.0]
+
+
+def searched(traces: tuple[str, ...] = ("surf", "borg")) -> Dataset:
+    return Dataset(derive(search_frame(traces)), {}, {}, {}, {})
+
+
+@pytest.mark.parametrize("figure", [*OF_SEARCHES, memory], ids=lambda figure: figure.NAME)
+def test_the_figures_of_a_search_render_a_pdf_and_a_png(figure, tmp_path):
+    path = figure.render(searched(), tmp_path)
+
+    assert path is not None and path.exists()
+    assert path.with_suffix(".png").exists()
+
+
+@pytest.mark.parametrize("figure", OF_SEARCHES, ids=lambda figure: figure.NAME)
+def test_the_figures_of_a_search_are_skipped_for_a_grid(figure, tmp_path):
+    assert figure.render(dataset(), tmp_path) is None
+
+
+def test_minimum_lists_each_search_with_its_logged_minimum_and_how_far_off_the_prediction_was():
+    rows = minimum.search_rows(searched().measurements)
+
+    assert list(rows["label"]) == ["surf, 16 hosts", "borg, 16 hosts"], "the smallest trace comes first"
+    assert list(rows["minimum_mb"]) == [SEARCH_MINIMUM] * 2
+    assert list(rows["over_minimum"]) == pytest.approx([280 / SEARCH_MINIMUM] * 2)
+
+
+def test_slowdown_measures_each_run_against_the_run_at_the_prediction():
+    table = slowdown.costs(searched(("surf",)).measurements)
+
+    by_heap = table.set_index("heap_mb")
+    assert by_heap.loc[280, "wall_ratio"] == 1.0 and by_heap.loc[280, "cpu_ratio"] == 1.0
+    assert by_heap.loc[164, "wall_ratio"] == pytest.approx(6.0 / 5.0)
+    assert by_heap.loc[164, "cpu_ratio"] == pytest.approx(30.0 / 12.0)
+    assert by_heap.loc[140, "exit_reason"] == "OOM", "a run that ran out of memory is drawn below the minimum"
+    assert by_heap.loc[140, "heap_vs_minimum"] < 1
+
+
+def test_memory_takes_the_median_and_range_over_the_finished_runs_of_a_trace_and_heap():
+    runs = [
+        row(heap_mb=4096, rss_peak_mb=600.0),
+        row(heap_mb=4096, hosts=64, rss_peak_mb=900.0),
+        row(heap_mb=4096, hosts=128, rss_peak_mb=700.0),
+        row(heap_mb=1024, rss_peak_mb=300.0),
+        row(heap_mb=256, exit_reason="OOM", exit_code=3, rss_peak_mb=280.0),
+        row("borg", heap_mb=4096, rss_peak_mb=800.0),
+    ]
+
+    table = memory.memory_by_heap(derive(pd.DataFrame(runs))).set_index(["trace", "heap_mb"])
+
+    assert list(table.index) == [("surf", 1024), ("surf", 4096)], "a failed run and a trace with one heap say nothing"
+    resident = table.loc[("surf", 4096), ["rss_peak_mb_median", "rss_peak_mb_min", "rss_peak_mb_max"]]
+    assert resident.tolist() == [700.0, 600.0, 900.0]
+
+
+def test_memory_draws_the_minimum_of_a_trace_only_where_it_was_searched():
+    minimums = memory.minimum_by_trace(searched().measurements)
+
+    assert minimums.to_dict() == {"borg": SEARCH_MINIMUM, "surf": SEARCH_MINIMUM}
+    assert memory.minimum_by_trace(derive(grid_frame())).empty
+
+
+def test_heap_matrix_compares_each_run_with_the_median_of_its_row():
+    runs = [
+        row(heap_mb=4096, wall_s=10.0),
+        row(heap_mb=1024, wall_s=12.0),
+        row(heap_mb=512, wall_s=40.0),
+        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
+        row(heap_mb=4096, tables="NONE", wall_s=1.0),
+    ]
+
+    table = heap_matrix.wall_by_heap(derive(pd.DataFrame(runs))).set_index(["tables", "heap_mb"])
+
+    assert list(table.index) == [("ALL", 4096), ("ALL", 1024), ("ALL", 512), ("ALL", 256)], "one heap is not a row"
+    assert table.loc[("ALL", 512), "row_wall_s"] == 12.0, "the median of the finished runs alone"
+    assert table.loc[("ALL", 512), "ratio"] == pytest.approx(40.0 / 12.0)
+    assert math.isnan(table.loc[("ALL", 256), "ratio"])
+
+
+def test_heap_matrix_is_skipped_for_a_search(tmp_path):
+    assert heap_matrix.render(searched(), tmp_path) is None

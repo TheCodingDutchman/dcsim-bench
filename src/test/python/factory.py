@@ -141,6 +141,36 @@ def grid_frame(traces: tuple[str, ...] = ("surf", "borg"), repeats: int = 1) -> 
     return product_of_axes(traces, repeats).copy()
 
 
+# A search of find-min-memory, worked out by hand from IdealMemory.kt, for a trace that needs 150 MiB. From the
+# prediction of 280 MiB the bisection tries 280, 140, 210 and 175 and logs 157; then the heap rises in steps of
+# 7 MiB until it passes 1.5 times that
+SEARCH_STEPS = {280: "OK", 140: "OOM", 210: "OK", 175: "OK"}
+SEARCH_RISE = range(164, 242, 7)
+SEARCH_MINIMUM = 157
+
+
+def search_frame(traces: tuple[str, ...] = ("surf",)) -> pd.DataFrame:
+    """The runs that one search per trace leaves, each trace larger than the one before.
+
+    The run just above the minimum is the slowest, and spends the most CPU time.
+    """
+    rows = []
+    endings = SEARCH_STEPS | {heap: "OK" for heap in SEARCH_RISE}
+
+    for size, trace in enumerate(traces, start=1):
+        for heap, ending in endings.items():
+            if ending == "OOM":
+                run = {"exit_code": 3, "exit_reason": "OOM", "wall_s": 2.0, "simulate_s": math.nan}
+            elif heap == min(SEARCH_RISE):
+                run = {"wall_s": 6.0, "cpu_total_s": 30.0}
+            else:
+                run = {}
+
+            rows.append(row(trace, heap_mb=heap, tables="NONE", fragments=MEASURED["fragments"] * size, **run))
+
+    return pd.DataFrame(rows)
+
+
 def old_format(frame: pd.DataFrame) -> pd.DataFrame:
     """The same runs as dcsim-bench wrote them before its grid became a product of axes."""
     added_since = ["reference", "allocation_policy", "failure_model", "checkpoint_model"]

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 from matplotlib.lines import Line2D
+from matplotlib.ticker import FuncFormatter, LogLocator, NullLocator
 
 from .. import style
 from ..data import FINISHED, KILLED, OUT_OF_MEMORY, Dataset, axis
@@ -52,6 +53,16 @@ def heap_label(heap_mb: float) -> str:
     return f"{heap_mb / MB_PER_GB:.3g}G"
 
 
+def heap_axis(ax, which: str = "x", labels: int = 24) -> None:
+    """A logarithmic axis of memory sizes, labelled at powers of two: each one, or every other one past `labels`."""
+    (ax.set_xscale if which == "x" else ax.set_yscale)("log", base=2)
+    axis = ax.xaxis if which == "x" else ax.yaxis
+
+    axis.set_major_locator(LogLocator(base=2, subs=(1.0,), numticks=labels))
+    axis.set_minor_locator(NullLocator())
+    axis.set_major_formatter(FuncFormatter(lambda heap, _: heap_label(heap)))
+
+
 def render(data: Dataset, out: Path) -> Path | None:
     table = time_by_heap(data.measurements)
     heaps = sorted(table["heap_mb"].unique())
@@ -69,9 +80,8 @@ def render(data: Dataset, out: Path) -> Path | None:
         for (trace, ending), runs in drawn.groupby(["trace", "exit_reason"]):
             ax.plot(runs["heap_mb"], runs[column], color=colors[trace], clip_on=False, **MARKS[ending])
 
-        ax.set_xscale("log")
-        ax.set_xticks(heaps, [heap_label(heap) for heap in heaps])
-        ax.minorticks_off()
+        # A panel is a third of a column wide, too narrow for a label at every power of two
+        heap_axis(ax, labels=5)
         ax.set_xlabel("Maximum heap")
 
         # A run without collections paused for zero seconds, which a logarithmic axis has no place for

@@ -89,6 +89,33 @@ def panel(ax, letter: str, caption: str = "") -> None:
         )
 
 
+def beside(ax, end: float, y: float, text: str, color: str = INK, va: str = "center") -> None:
+    """An entry of a column of text to the right of the plot, on the row at `y`, its right edge `end` points out."""
+    ax.annotate(
+        text,
+        xy=(1, y),
+        xycoords=("axes fraction", "data"),
+        xytext=(end, 0),
+        textcoords="offset points",
+        ha="right",
+        va=va,
+        fontsize=7,
+        color=color,
+        annotation_clip=False,
+    )
+
+
+def row_labels(rows: pd.DataFrame, columns: list[str]) -> list[str]:
+    """Each row's trace and hosts, then its value in every other column whose values tell the rows apart."""
+    varying = [column for column in columns if column not in ("trace", "hosts") and rows[column].nunique() > 1]
+
+    # Hosts arrive as a float from a frame whose repeats were collapsed into medians
+    return [
+        ", ".join([f"{row.trace}, {row.hosts:g} hosts", *(str(getattr(row, column)) for column in varying)])
+        for row in rows.itertuples()
+    ]
+
+
 def censored_handle():
     return Patch(facecolor="white", edgecolor=INK, linestyle="--", linewidth=0.8, label=KILLED_LABEL)
 

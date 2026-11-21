@@ -21,6 +21,10 @@ To draw the figures, run `./gradlew plots`, as described in
 | `topology` | The time of a run for each number of hosts. |
 | `footprint` | The resident memory of a run divided by its heap use, for each garbage collector that the grid names. |
 | `heap` | The garbage collection pause time and the wall time of a run for each maximum heap size, for each trace. |
+| `heap-matrix` | Every run along the heap axis, with one row for each combination of the other settings. A cell shows the wall time of the run divided by the median of its row, or why the run failed. A column beside the rows gives the median wall time of each row. |
+| `memory` | The peak resident memory and the peak heap after garbage collection for each maximum heap size, for each trace. A dashed line marks where the memory equals the maximum heap. |
+| `minimum` | For each search for the smallest heap: its runs on one heap axis, the minimum that it logged, and the prediction that it started from. |
+| `slowdown` | For each search for the smallest heap: the wall time and the CPU time of each run, against its heap as a multiple of the logged minimum. Both times are divided by those of the run at the prediction. |
 | `timeline` | The resident memory and the heap use over the time of one run, for each trace. |
 | `composition` | The kinds of objects that fill the heap, for each trace. This figure needs runs that were measured with `--histogram`. |
 
@@ -48,6 +52,9 @@ All other points of the grid stay out of the figure.
 | `topology` | The reference point, and the same point with other numbers of hosts. |
 | `footprint` | The reference point, and the same point with other garbage collectors. A run with the collector `DEFAULT` is not drawn, because the JVM then chooses one of the others. |
 | `heap` | The reference point, and the same point with other heap sizes. |
+| `heap-matrix` | Every point whose other settings were measured with two heap sizes or more. |
+| `memory` | Every finished run of a trace that was measured with two heap sizes or more. The line is the median of the runs with one heap size, and the band spans their range. |
+| `minimum`, `slowdown` | The runs of the searches for the smallest heap. |
 | `fit` | Every run on a whole trace. For memory, only the runs with the largest heap of their trace. |
 | `headroom` | The runs with the `SERIAL` collector and the largest heap of their trace. |
 
@@ -83,7 +90,27 @@ The figures handle such runs as follows:
 Most scales are linear with evenly spaced ticks.
 `fit` and `throughput` use logarithmic scales with one label for each power of ten, because their
 values differ by orders of magnitude.
-`heap` spaces its heap sizes logarithmically and labels each one.
+`heap`, `memory` and `minimum` space heap sizes logarithmically, with labels at powers of two.
+
+## Results of a search for the smallest heap
+
+The experiment `find-min-memory` searches for the smallest heap with which each point still
+finishes.
+It starts at the predicted heap, and halves the distance between the largest heap that failed
+and the smallest heap that finished.
+When the two are less than 64 MiB apart, it logs their middle as the minimum.
+
+The results hold only the runs, not the logged minimum.
+The figures therefore repeat the search with the outcome of each run, and arrive at the same
+minimum as the log.
+A search that cannot be repeated from the runs, for example because one run is missing, is not
+drawn.
+
+`minimum` and `slowdown` draw only searches, so they are skipped for a grid.
+`heap-matrix` is skipped for the results of a search, because the heap sizes of a search are its
+steps, not an axis.
+`memory` draws both.
+For a search, it adds the logged minimum of each trace as a dotted line.
 
 ## Add or change a figure
 
