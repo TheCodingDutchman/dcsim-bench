@@ -1,4 +1,5 @@
-from dcsim_bench_plots.style import compact, log_axis, new_figure, scale
+from dcsim_bench_plots.prefabs import HOURS_BETWEEN_FAILURES, from_rarest
+from dcsim_bench_plots.style import MARKERS, PALETTE, compact, hosts_label, log_axis, new_figure, scale, trace_marks
 
 
 def test_compact_reads_as_plain_numbers_across_magnitudes():
@@ -54,3 +55,29 @@ def test_log_axis_labels_decades_only_whatever_the_span():
 
     assert ax.get_xscale() == "log"
     assert set(tick_labels(ax, "x")) <= {"0.1x", "1x", "10x"}
+
+
+def test_a_trace_past_the_palette_takes_a_hue_again_with_the_next_marker():
+    traces = [f"trace-{index}" for index in range(len(PALETTE) + 1)]
+
+    marks = trace_marks(traces)
+
+    assert marks["trace-0"] == {"color": PALETTE[0], "marker": MARKERS[0]}
+    assert marks[traces[-1]] == {"color": PALETTE[0], "marker": MARKERS[1]}
+    assert len({(mark["color"], mark["marker"]) for mark in marks.values()}) == len(traces)
+
+
+def test_one_host_is_not_a_plural():
+    assert [hosts_label(hosts) for hosts in (1, 16, 64.0)] == ["1 host", "16 hosts", "64 hosts"]
+
+
+def test_failure_prefabs_run_from_the_rarest_failures_to_the_most_frequent():
+    assert from_rarest(["Overnet03Exp", "mine", "Lanl05Exp", "G5k06Wbl"]) == [
+        "Lanl05Exp",
+        "G5k06Wbl",
+        "Overnet03Exp",
+        "mine",
+    ]
+    assert HOURS_BETWEEN_FAILURES["G5k06Exp"] == 32.41
+    assert round(HOURS_BETWEEN_FAILURES["G5k06Wbl"], 1) == 31.1, "the mean of a Weibull fit, not its scale"
+    assert len(HOURS_BETWEEN_FAILURES) == 36

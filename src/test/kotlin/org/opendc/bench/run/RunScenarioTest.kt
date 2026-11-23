@@ -153,6 +153,15 @@ class RunScenarioTest {
     }
 
     @Test
+    fun `a scenario that does not validate is an invalid spec and simulates nothing`() {
+        assertEquals(EXIT_INVALID_SPEC, runScenario(request(oneTask.copy(maxNumFailures = 0))))
+
+        assertFalse(Files.exists(dir.resolve(SIMULATED_FILE)))
+        assertFalse(Files.exists(dir.resolve(OUTPUT_DIR)))
+        assertPeakReported()
+    }
+
+    @Test
     fun `a trace missing under the inputs is a simulation error`() {
         val missing = oneTask.copy(workload = TraceWorkloadSpec(source = UriReference("missing")))
 

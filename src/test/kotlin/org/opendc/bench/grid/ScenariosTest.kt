@@ -25,6 +25,7 @@ package org.opendc.bench.grid
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.opendc.bench.Fixtures
 import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
 import org.opendc.sdk.model.dsl.hours
 import org.opendc.sdk.model.dsl.minutes
@@ -37,6 +38,9 @@ import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
 import org.opendc.sdk.model.workload.EfficientTraceWorkloadSpec
 import org.opendc.sdk.model.workload.TraceWorkloadSpec
+import org.opendc.sdk.runner.OpenDC
+import org.opendc.sdk.runner.provision.FileSystemResourceProvisioner
+import org.opendc.sdk.runner.telemetry.sink.InMemorySink
 
 /** A point is only measured correctly if the scenario its run simulates is the point, setting for setting. */
 class ScenariosTest {
@@ -81,6 +85,7 @@ class ScenariosTest {
         val scenario = point.scenario()
 
         assertEquals(UriReference("traces/surf"), (scenario.workload as TraceWorkloadSpec).source)
+        assertEquals(0L, scenario.seed)
         assertEquals(0, scenario.id)
     }
 
@@ -118,5 +123,31 @@ class ScenariosTest {
 
         assertEquals(emptyList<Any>(), point.scenario().validate())
         assertEquals(emptyList<Any>(), loaded.scenario().validate())
+    }
+
+    @Test
+    fun `the bundled traces run their tasks on the hosts of a grid, with either loader`() {
+        // OpenDC reads a trace's memory in MiB. A trace in KB asks for a thousand times its memory, and OpenDC drops
+        // every task that fits no host. Here task 740 of bitbrains-small asks for 32 cores, and three solvinity tasks
+        // for more than 128 GiB.
+        assertEquals(1, tasksDropped(GridWorkload(name = "bitbrains-small", path = "bitbrains-small")))
+        assertEquals(3, tasksDropped(GridWorkload(name = "solvinity", path = "solvinity_small_efficient", efficient = true)))
+    }
+
+    /** The tasks OpenDC terminated on 64 hosts, which without failures are the tasks that fit no host. */
+    private fun tasksDropped(workload: GridWorkload): Int {
+        val openDc =
+            OpenDC
+                .builder()
+                .provisioner(FileSystemResourceProvisioner(Fixtures.TRACES))
+                .sink(InMemorySink(setOf(OutputFileSpec.SERVICE)))
+                .parallelism(1)
+                .build()
+
+        val run = openDc.simulate(point.copy(workload = workload, hosts = 64).scenario()).runs.single()
+        val end = run.metrics!!.service.last()
+
+        assertEquals(end.tasksTotal, end.tasksCompleted + end.tasksTerminated, "every task of ${workload.name} ran to its end")
+        return end.tasksTerminated
     }
 }

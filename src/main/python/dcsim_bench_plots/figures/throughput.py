@@ -40,7 +40,7 @@ def render(data: Dataset, out: Path) -> Path | None:
         return None
 
     traces = [trace for trace in style.trace_order(data.measurements) if trace in set(table["trace"])]
-    fig, axes = style.new_figure(style.COLUMN, 0.3 * len(traces) + 1.0, ncols=2, sharey=True)
+    fig, axes = style.new_figure(style.DOUBLE, 0.2 * len(traces) + 0.9, ncols=2, sharey=True)
 
     for ax, (column, label) in zip(axes, PANELS):
         ax.grid(axis="y", color=style.GUIDE, linewidth=0.6, zorder=0)

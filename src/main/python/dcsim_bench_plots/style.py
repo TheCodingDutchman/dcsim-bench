@@ -19,6 +19,9 @@ COLUMN = 3.5
 DOUBLE = 7.16
 
 PALETTE = ("#0072B2", "#E69F00", "#009E73", "#D55E00", "#56B4E9", "#CC79A7")
+
+# Past the palette a trace takes a hue of it again with the next marker, so that no two traces share both
+MARKERS = ("o", "s", "^", "D")
 INK = "#222222"
 MUTED = "#8a8a8a"
 GUIDE = "#dddddd"
@@ -111,9 +114,13 @@ def row_labels(rows: pd.DataFrame, columns: list[str]) -> list[str]:
 
     # Hosts arrive as a float from a frame whose repeats were collapsed into medians
     return [
-        ", ".join([f"{row.trace}, {row.hosts:g} hosts", *(str(getattr(row, column)) for column in varying)])
+        ", ".join([f"{row.trace}, {hosts_label(row.hosts)}", *(str(getattr(row, column)) for column in varying)])
         for row in rows.itertuples()
     ]
+
+
+def hosts_label(hosts: float) -> str:
+    return "1 host" if hosts == 1 else f"{hosts:g} hosts"
 
 
 def censored_handle():
@@ -127,6 +134,25 @@ def trace_order(frame: pd.DataFrame) -> list[str]:
 
 def trace_colors(traces: list[str]) -> dict[str, str]:
     return {trace: PALETTE[index % len(PALETTE)] for index, trace in enumerate(traces)}
+
+
+def trace_marks(traces: list[str]) -> dict[str, dict]:
+    """Each trace's colour and marker, for a figure that draws more traces than the palette has colours."""
+    hues = len(PALETTE)
+
+    return {
+        trace: {"color": PALETTE[index % hues], "marker": MARKERS[index // hues % len(MARKERS)]}
+        for index, trace in enumerate(traces)
+    }
+
+
+def pairs_in_order(table: pd.DataFrame, frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per trace and number of hosts in `table`, from the smallest trace down, with the label of the row."""
+    order = {trace: index for index, trace in enumerate(trace_order(frame))}
+    pairs = table[["trace", "hosts"]].drop_duplicates()
+    pairs = pairs.assign(order=pairs["trace"].map(order)).sort_values(["order", "hosts"]).drop(columns="order")
+
+    return pairs.assign(label=row_labels(pairs, ["trace", "hosts"])).reset_index(drop=True)
 
 
 def compact(value: float, suffix: str = "") -> str:

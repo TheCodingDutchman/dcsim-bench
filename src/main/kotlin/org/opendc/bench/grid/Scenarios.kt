@@ -60,6 +60,7 @@ fun GridPoint.scenario(): ScenarioSpec =
             ),
         failureModel = failureModel.spec,
         checkpointModel = checkpointModel.spec,
+        seed = 0,
         id = 0,
     )
 

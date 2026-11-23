@@ -52,7 +52,7 @@ def render(data: Dataset, out: Path) -> Path | None:
 
     minimums = minimum_by_trace(data.measurements)
     traces = [trace for trace in style.trace_order(data.measurements) if trace in set(table["trace"])]
-    colors = style.trace_colors(style.trace_order(data.measurements))
+    marks = style.trace_marks(style.trace_order(data.measurements))
     fig, axes = style.new_figure(style.DOUBLE, 2.6, ncols=2, sharex=True, sharey=True)
 
     heaps = table["heap_mb"]
@@ -63,7 +63,7 @@ def render(data: Dataset, out: Path) -> Path | None:
 
         for trace in traces:
             rows = table[table["trace"] == trace]
-            color = colors[trace]
+            color = marks[trace]["color"]
 
             ax.fill_between(
                 rows["heap_mb"],
@@ -73,7 +73,7 @@ def render(data: Dataset, out: Path) -> Path | None:
                 alpha=BAND_ALPHA,
                 linewidth=0,
             )
-            ax.plot(rows["heap_mb"], rows[f"{column}_median"], color=color, marker="o", markersize=3)
+            ax.plot(rows["heap_mb"], rows[f"{column}_median"], markersize=3, **marks[trace])
 
             # The need, drawn under the trace's own heaps only, so that it does not cross the other traces
             if trace in minimums:
@@ -86,7 +86,7 @@ def render(data: Dataset, out: Path) -> Path | None:
         ax.set_xlabel("Maximum heap")
         style.panel(ax, letter, label)
 
-    handles = [Line2D([], [], color=colors[trace], marker="o", markersize=3, label=trace) for trace in traces]
+    handles = [Line2D([], [], markersize=3, label=trace, **marks[trace]) for trace in traces]
     handles.append(Line2D([], [], color=style.INK, linestyle="--", linewidth=0.8, label="equal to the maximum heap"))
     if not minimums.empty:
         handles.append(Line2D([], [], color=style.MUTED, linestyle=":", label="logged minimum"))

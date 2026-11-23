@@ -140,6 +140,20 @@ Put them in front of `sbatch` to use them:
 | `HISTOGRAM=1` | Also record which classes fill the heap. This is the option `--histogram` of `measure`. |
 | `KEEP_RECORDINGS=1` | Keep the Java Flight Recorder file of each run in `$OUT/recordings`. This is the option `--keep-recordings` of `measure`. |
 
+### A grid with more than 1000 points
+
+SLURM limits the index of an array task.
+To see the limit, run `scontrol show config | grep MaxArraySize` on the head node.
+By default it is 1001, so an index goes up to 1000.
+
+For a larger grid, submit one array for each block of 1000 points.
+The variable `POINT_OFFSET` is added to the index of each task.
+This submits points 1001 to 2000:
+
+```bash
+POINT_OFFSET=1000 sbatch --time=00:40:00 --array=1-1000%4 $BENCH_HOME/das5/profile.sbatch
+```
+
 !!! warning "Time limits on DAS-5"
 
     DAS-5 accepts a job of 40 minutes only between 20:00 and 08:00.

@@ -17,6 +17,9 @@ RESIDENT = "rss"
 HEAP = "heap_after_gc"
 COLUMNS = 3
 
+# The room above the highest line, for the name of the panel
+HEADROOM = 1.2
+
 
 def reference_timelines(data: Dataset) -> dict[str, pd.DataFrame]:
     """The timeline of each trace's reference point, when the profiler wrote one."""
@@ -57,13 +60,15 @@ def render(data: Dataset, out: Path) -> Path | None:
     for ax, trace, letter in zip(axes.flat, traces, ascii_uppercase):
         frame = without_exit_sample(series[trace])
         resident = frame[frame["kind"] == RESIDENT]
-        heap = frame[frame["kind"] == HEAP]
+
+        # Collections that overlap are recorded out of order, and a step line must not run back in time
+        heap = frame[frame["kind"] == HEAP].sort_values("t_s")
 
         ax.plot(resident["t_s"], resident["mb"], color=style.MUTED, linewidth=1.0, label="resident")
         ax.step(heap["t_s"], heap["mb"], where="post", color=colors[trace], linewidth=1.2, label="heap after GC")
 
         ax.set_xlabel("Time [s]")
-        ax.set_ylim(bottom=0)
+        ax.set_ylim(0, HEADROOM * frame["mb"].max())
         style.panel(ax, letter, f"{trace} (killed)" if trace in killed else trace)
 
     for ax in axes[:, 0]:

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from factory import SEARCH_MINIMUM, grid_frame, old_format, row, search_frame, write_csv
+from factory import SEARCH_MINIMUM, SEARCH_RISE, grid_frame, old_format, row, search_frame, write_csv
 from matplotlib.image import imread
 
 from dcsim_bench_plots import cli, figures
@@ -14,6 +14,7 @@ from dcsim_bench_plots.figures import (
     composition,
     cores,
     export,
+    failures,
     fit,
     footprint,
     headroom,
@@ -107,55 +108,101 @@ def test_cores_reads_each_trace_at_its_reference_point():
 def test_export_points_keep_the_interval_and_table_axes_only():
     points = export.export_points(derive(grid_frame(("surf",))))
 
-    assert set(points["hosts"]) == {16}, "a host point grows the simulation as well, so it says nothing about export alone"
+    assert set(points["hosts"]) == {16}, (
+        "a host point grows the simulation as well, so it says nothing about export alone"
+    )
     assert set(points["export_interval_s"]) == {60, 300}
 
 
 def test_export_settings_run_from_no_export_to_the_finest_interval():
     points = export.export_points(derive(grid_frame(("surf",))))
 
-    assert export.ordered_settings(points) == ["no export", "host table, 5 min", "all tables, 5 min", "all tables, 1 min"]
+    assert export.ordered_settings(points) == [
+        "no export",
+        "host table, 5 min",
+        "all tables, 5 min",
+        "all tables, 1 min",
+    ]
 
 
-def test_fit_pairs_predicted_and_measured_heap_and_leaves_oom_failed_and_sampled_runs_out():
-    frame = derive(grid_frame(("surf",)))
+def test_fit_divides_the_prediction_by_the_measured_time_and_the_needed_heap_of_each_setting():
+    runs = [
+        row(heap_mb=4096, wall_s=5.0, heap_after_gc_peak_mb=150.0),
+        row(heap_mb=1024, wall_s=6.0, heap_after_gc_peak_mb=120.0),
+        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
+        row(tables="NONE", exit_reason="SIMULATION_ERROR", exit_code=21),
+        row(sample_fraction=0.1),
+    ]
 
-    table = fit.predicted_and_measured(frame).set_index("point")
+    table = fit.predicted_over_measured(derive(pd.DataFrame(runs)))
 
-    reference = table.loc[reference_points(frame)["point"].item()]
-    capped = table.loc[row(heap_mb=1024)["point"]]
-    assert reference["predicted_heap"] == 280.0 and reference["measured_heap"] == 150.0
-    assert math.isnan(capped["measured_heap"]), "the peak under a smaller heap is a bound, not a measurement"
-    assert capped["measured_seconds"] == 6.0
-    assert not table.index.str.endswith("-x256m").any(), "the run that ran out of memory has no measurement"
-    assert not table.index.str.contains("-g1-").any(), "a run that failed in the simulation has no measurement"
-    assert not table.index.str.contains("-s0.1-").any(), "a sampled run spins on duplicate tasks and says nothing"
-    assert table["finished"].all()
+    assert len(table) == 1, "a failed run has no measurement, and a sampled run spins on duplicate tasks"
+    setting = table.iloc[0]
+    assert setting["time_ratio"] == pytest.approx(21.0 / 5.5), "the median of the finished runs"
+    assert setting["heap_ratio"] == pytest.approx(280.0 / 120.0), "a roomier heap leaves garbage in its peak"
+    assert setting["exporting"] and not setting["censored"]
 
 
-def test_fit_keeps_a_run_killed_at_the_time_limit_as_a_censored_time_without_a_heap():
+def test_fit_keeps_a_setting_killed_at_the_time_limit_as_a_censored_time_without_a_heap():
     killed_run = row(export_interval_s=60, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0)
     frame = derive(pd.DataFrame([row(), killed_run]))
 
-    table = fit.predicted_and_measured(frame).set_index("point")
-    killed = table[~table["finished"]].iloc[0]
+    table = fit.predicted_over_measured(frame)
+    killed = table[table["censored"]].iloc[0]
 
     assert len(table) == 2
-    assert killed["measured_seconds"] == 1800.0 and math.isnan(killed["measured_heap"])
+    assert killed["time_ratio"] == pytest.approx(21.0 / 1800.0) and math.isnan(killed["heap_ratio"])
 
 
-def test_fit_is_skipped_without_an_uncapped_finished_run_of_a_whole_trace(tmp_path):
+def test_fit_takes_the_needed_heap_of_a_search_from_the_smallest_heap_that_finished():
+    table = fit.predicted_over_measured(searched(("surf",)).measurements)
+
+    assert table["heap_ratio"].item() == pytest.approx(280 / 175), "the bisection finished at 280, 210 and 175"
+    assert not table["exporting"].item()
+
+
+def test_fit_is_skipped_without_a_finished_run_of_a_whole_trace(tmp_path):
     frame = derive(
         pd.DataFrame(
             [
                 row(exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0),
-                row(heap_mb=1024),
                 row(sample_fraction=0.1),
             ]
         )
     )
 
     assert fit.render(Dataset(frame, {}, {}, {}, {}), tmp_path) is None
+
+
+def test_failures_divide_the_wall_time_by_that_of_the_reference_failure_model():
+    runs = [
+        row(heap_mb=4096, wall_s=10.0),
+        row(heap_mb=1024, wall_s=12.0),
+        row(heap_mb=4096, failure_model="g5k", wall_s=22.0),
+        row(heap_mb=1024, failure_model="g5k", wall_s=22.0),
+        row(heap_mb=256, failure_model="g5k", exit_reason="OOM", exit_code=3, wall_s=2.0),
+        row(tables="NONE", wall_s=5.0),
+        row(tables="NONE", failure_model="g5k", wall_s=2.5),
+        row(hosts=64, failure_model="g5k", wall_s=9.0),
+    ]
+
+    table = failures.wall_by_failure(derive(pd.DataFrame(runs))).set_index(["hosts", "tables"])
+
+    assert set(table["failure_model"]) == {"g5k"}, "the reference failure model has no cell of its own"
+    assert table.loc[(16, "ALL"), "ratio"] == pytest.approx(22.0 / 11.0), "the medians over the heaps that finished"
+    assert table.loc[(16, "NONE"), "ratio"] == pytest.approx(0.5)
+    assert (64, "ALL") not in table.index, "without a run under the reference failure model there is no ratio"
+
+
+def test_failures_name_a_prefab_with_the_hours_between_its_failures():
+    assert failures.model_labels(["Lanl05Exp", "g5k"]) == ["Lanl05Exp, 1,780 h", "g5k"]
+
+
+def test_failures_are_skipped_for_a_grid_with_one_failure_model(tmp_path):
+    frame = grid_frame()
+    one_model = derive(frame[frame["failure_model"] == "nofail"])
+
+    assert failures.render(Dataset(one_model, {}, {}, {}, {}), tmp_path) is None
 
 
 def test_components_pairs_each_trace_with_and_without_export_where_a_recording_was_read():
@@ -411,12 +458,29 @@ def test_the_figures_of_a_search_are_skipped_for_a_grid(figure, tmp_path):
     assert figure.render(dataset(), tmp_path) is None
 
 
-def test_minimum_lists_each_search_with_its_logged_minimum_and_how_far_off_the_prediction_was():
-    rows = minimum.search_rows(searched().measurements)
+def test_minimum_gathers_the_searches_of_a_trace_and_hosts_into_one_row():
+    # A second search of surf, with failures: from 280 it tries 140, 210 and 245, and logs 227
+    needs_more = {280: "OK", 140: "OOM", 210: "OOM", 245: "OK"}
+    with_failures = [
+        row("surf", heap_mb=heap, tables="NONE", failure_model="g5k", exit_reason=ending)
+        for heap, ending in needs_more.items()
+    ]
+    frame = derive(pd.concat([search_frame(("surf", "borg")), pd.DataFrame(with_failures)]))
 
-    assert list(rows["label"]) == ["surf, 16 hosts", "borg, 16 hosts"], "the smallest trace comes first"
-    assert list(rows["minimum_mb"]) == [SEARCH_MINIMUM] * 2
-    assert list(rows["over_minimum"]) == pytest.approx([280 / SEARCH_MINIMUM] * 2)
+    rows = minimum.search_rows(frame).set_index("label")
+
+    assert list(rows.index) == ["surf, 16 hosts", "borg, 16 hosts"], "the smallest trace comes first"
+    assert rows.loc["surf, 16 hosts", ["searches", "lowest_mb", "highest_mb"]].tolist() == [2, SEARCH_MINIMUM, 227]
+    assert rows.loc["surf, 16 hosts", "closest"] == pytest.approx(280 / 227)
+    assert rows.loc["surf, 16 hosts", "farthest"] == pytest.approx(280 / SEARCH_MINIMUM)
+    assert rows.loc["borg, 16 hosts", "searches"] == 1
+
+
+def test_minimum_marks_each_heap_once_for_every_way_a_run_under_it_ended():
+    tried = minimum.heaps_tried(searched(("surf",)).measurements)
+
+    assert len(tried) == len(tried.drop_duplicates(["heap_mb", "exit_reason"]))
+    assert set(tried.loc[tried["exit_reason"] == "OOM", "heap_mb"]) == {140}
 
 
 def test_slowdown_measures_each_run_against_the_run_at_the_prediction():
@@ -426,8 +490,19 @@ def test_slowdown_measures_each_run_against_the_run_at_the_prediction():
     assert by_heap.loc[280, "wall_ratio"] == 1.0 and by_heap.loc[280, "cpu_ratio"] == 1.0
     assert by_heap.loc[164, "wall_ratio"] == pytest.approx(6.0 / 5.0)
     assert by_heap.loc[164, "cpu_ratio"] == pytest.approx(30.0 / 12.0)
-    assert by_heap.loc[140, "exit_reason"] == "OOM", "a run that ran out of memory is drawn below the minimum"
-    assert by_heap.loc[140, "heap_vs_minimum"] < 1
+    assert by_heap.loc[140, "exit_reason"] == "OOM" and by_heap.loc[140, "heap_vs_smallest"] < 1
+    assert by_heap.loc[min(SEARCH_RISE), "heap_vs_smallest"] == 1.0, "the smallest heap that finished"
+
+
+def test_slowdown_takes_the_median_over_the_searches_at_each_step_of_the_heap():
+    steps = slowdown.typical_costs(slowdown.costs(searched(("surf",)).measurements))
+
+    first = steps.iloc[0]
+    assert first["step"] == 1.0 and first["searches"] == 1
+    assert first["wall_ratio_median"] == pytest.approx(6.0 / 5.0)
+    assert first["cpu_ratio_median"] == pytest.approx(30.0 / 12.0)
+    assert steps["step"].max() <= slowdown.FARTHEST + slowdown.STEP, "beyond it a search has only its roomiest run"
+    assert slowdown.slowed_traces(steps) == ["surf"]
 
 
 def test_memory_takes_the_median_and_range_over_the_finished_runs_of_a_trace_and_heap():
@@ -469,6 +544,30 @@ def test_heap_matrix_compares_each_run_with_the_median_of_its_row():
     assert table.loc[("ALL", 512), "row_wall_s"] == 12.0, "the median of the finished runs alone"
     assert table.loc[("ALL", 512), "ratio"] == pytest.approx(40.0 / 12.0)
     assert math.isnan(table.loc[("ALL", 256), "ratio"])
+
+
+def test_heap_matrix_gathers_the_settings_of_a_trace_and_hosts_into_one_row():
+    runs = [
+        row(heap_mb=4096, wall_s=10.0),
+        row(heap_mb=1024, wall_s=12.0),
+        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
+        row(heap_mb=4096, tables="NONE", wall_s=4.0),
+        row(heap_mb=1024, tables="NONE", wall_s=8.0),
+        row(heap_mb=256, tables="NONE", exit_reason="OOM", exit_code=3, wall_s=2.0),
+    ]
+    frame = derive(pd.DataFrame(runs))
+    table = heap_matrix.wall_by_heap(frame)
+
+    cells = heap_matrix.cells(table).set_index("heap_mb")
+    rows = heap_matrix.rows_in_order(table, frame)
+
+    assert cells.loc[1024, ["points", "finished"]].tolist() == [2, 2]
+    assert cells.loc[1024, "ratio"] == pytest.approx((12.0 / 11.0 + 8.0 / 6.0) / 2), "the median of both settings"
+    assert cells.loc[256, "finished"] == 0 and cells.loc[256, "ending"] == "OOM"
+    assert pd.isna(cells.loc[4096, "ending"]), "every run under this heap finished"
+    assert list(rows["label"]) == ["surf, 16 hosts"]
+    assert rows.loc[0, ["fastest_s", "slowest_s"]].tolist() == [6.0, 11.0]
+    assert rows.loc[0, "slowest_ratio"] == pytest.approx(8.0 / 6.0)
 
 
 def test_heap_matrix_is_skipped_for_a_search(tmp_path):

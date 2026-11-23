@@ -27,6 +27,7 @@
 # Optional variables:
 #   WORK             a node-local directory for temporary files, tried before /local/$USER and /tmp/$USER
 #   MAX_POINTS       the number of points to measure without an array (default 1)
+#   POINT_OFFSET     added to the array index, for a grid with more points than an array may have (default 0)
 #   HISTOGRAM        set to 1 to record which classes fill the heap
 #   KEEP_RECORDINGS  set to 1 to keep the recording of each run in $OUT/recordings
 set -euo pipefail
@@ -58,9 +59,10 @@ fi
 
 selection=(--max-points "${MAX_POINTS:-1}")
 if [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; then
-  point=$(bin/dcsim-bench plan --grid "$GRID" --traces "$TRACES" | awk '/ heap /{print $1}' | sed -n "${SLURM_ARRAY_TASK_ID}p")
+  index=$((SLURM_ARRAY_TASK_ID + ${POINT_OFFSET:-0}))
+  point=$(bin/dcsim-bench plan --grid "$GRID" --traces "$TRACES" | awk '/ heap /{print $1}' | sed -n "${index}p")
   if [[ -z "$point" ]]; then
-    echo "the grid has no point ${SLURM_ARRAY_TASK_ID}"
+    echo "the grid has no point ${index}"
     exit 0
   fi
   selection=(--only "$point")

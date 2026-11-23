@@ -20,11 +20,11 @@ MB_PER_GB = 1024
 
 PANELS = (("gc_pause_s", "GC pauses [s]"), ("wall_s", "Wall time [s]"))
 
-# How a run is drawn, by the way it ended: only the finished runs of a trace are joined by its line
+# How a run is drawn, by the way it ended: only the finished runs of a trace are joined by its line, with its marker
 MARKS = {
-    FINISHED: {"marker": "o"},
+    FINISHED: {},
     OUT_OF_MEMORY: {"marker": "x", "markersize": 5, "linestyle": ""},
-    KILLED: {"marker": "^", "markerfacecolor": "none", "linestyle": ""},
+    KILLED: {"marker": "v", "markerfacecolor": "none", "linestyle": ""},
 }
 
 STOPPED = ((OUT_OF_MEMORY, "ran out of memory"), (KILLED, style.KILLED_LABEL))
@@ -70,7 +70,7 @@ def render(data: Dataset, out: Path) -> Path | None:
         return None
 
     traces = [trace for trace in style.trace_order(data.measurements) if trace in set(table["trace"])]
-    colors = style.trace_colors(style.trace_order(data.measurements))
+    marks = style.trace_marks(style.trace_order(data.measurements))
     fig, axes = style.new_figure(style.COLUMN, 2.2, ncols=2, sharex=True)
 
     for ax, (column, label), letter in zip(axes, PANELS, "AB"):
@@ -78,7 +78,7 @@ def render(data: Dataset, out: Path) -> Path | None:
 
         # A value near zero sits on the axis line, where clipping would cut its marker in half
         for (trace, ending), runs in drawn.groupby(["trace", "exit_reason"]):
-            ax.plot(runs["heap_mb"], runs[column], color=colors[trace], clip_on=False, **MARKS[ending])
+            ax.plot(runs["heap_mb"], runs[column], clip_on=False, **(marks[trace] | MARKS[ending]))
 
         # A panel is a third of a column wide, too narrow for a label at every power of two
         heap_axis(ax, labels=5)
@@ -97,7 +97,7 @@ def render(data: Dataset, out: Path) -> Path | None:
 
         style.panel(ax, letter, label)
 
-    handles = [Line2D([], [], color=colors[trace], label=trace, **MARKS[FINISHED]) for trace in traces]
+    handles = [Line2D([], [], label=trace, **marks[trace]) for trace in traces]
     handles += [
         Line2D([], [], color=style.INK, label=label, **MARKS[ending])
         for ending, label in STOPPED
