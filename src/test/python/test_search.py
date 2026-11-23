@@ -16,6 +16,17 @@ def test_a_search_is_replayed_to_the_minimum_it_logged():
     assert search["settled"]
 
 
+def test_a_search_with_a_finer_tolerance_is_followed_to_its_end():
+    steps = {280: "OK", 140: "OOM", 210: "OK", 175: "OK", 157: "OK", 148: "OOM", 152: "OK"}
+    runs = [row(heap_mb=heap, exit_reason=ending, exit_code=0 if ending == "OK" else 3) for heap, ending in steps.items()]
+
+    search = searches(derive(pd.DataFrame(runs))).iloc[0]
+
+    assert (search["failed_mb"], search["finished_mb"]) == (148, 152)
+    assert search["minimum_mb"] == 150
+    assert search["settled"]
+
+
 def test_each_trace_has_a_search_of_its_own():
     found = searches(derive(search_frame(("surf", "borg"))))
 

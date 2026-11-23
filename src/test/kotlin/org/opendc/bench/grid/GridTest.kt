@@ -25,6 +25,8 @@ package org.opendc.bench.grid
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.opendc.bench.synthetic.SyntheticSweep
+import org.opendc.bench.synthetic.SyntheticTrace
 import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
 import org.opendc.sdk.model.failure.FailurePrefabSpec
 import org.opendc.sdk.model.failure.NoFailureSpec
@@ -57,18 +59,26 @@ class GridTest {
             exportIntervalMinutes = listOf(5, 30),
             tables = listOf(TableSet.ALL, TableSet.NONE),
             sampleFractions = listOf(1.0, 0.5),
+            seeds = listOf(0, 7),
             collectors = listOf(Collector.DEFAULT, Collector.SERIAL),
             maxHeapMb = listOf(4096, 1024, 256),
         )
 
     private val minimal = Grid(workloads = listOf(surf), hosts = listOf(100), maxHeapMb = listOf(1024))
 
+    private val plane =
+        GridWorkload(
+            name = "plane",
+            synthetic = SyntheticSweep(tasks = listOf(10, 100), fragments = listOf(1000), efficient = listOf(false, true)),
+            hosts = listOf(4, 8),
+        )
+
     @Test
     fun `every combination is a point exactly once`() {
         val points = grid.points()
 
-        // Two host counts for surf and three for borg, seven axes of two values, and three heaps
-        assertEquals((2 + 3) * 128 * 3, points.size)
+        // Two host counts for surf and three for borg, eight axes of two values, and three heaps
+        assertEquals((2 + 3) * 256 * 3, points.size)
         assertEquals(points.size, points.toSet().size)
     }
 
@@ -80,6 +90,7 @@ class GridTest {
             listOf<(GridPoint) -> Any>(
                 { it.maxHeapMb },
                 { it.collector },
+                { it.seed },
                 { it.sampleFraction },
                 { it.tables },
                 { it.exportIntervalMinutes },
@@ -92,12 +103,12 @@ class GridTest {
 
         val firstChange = axes.map { value -> points.indexOfFirst { value(it) != value(first) } }
 
-        assertEquals(listOf(1, 3, 6, 12, 24, 48, 96, 192, 384, 768), firstChange)
+        assertEquals(listOf(1, 3, 6, 12, 24, 48, 96, 192, 384, 768, 1536), firstChange)
         assertEquals(listOf(4096, 1024, 256), points.take(3).map { it.maxHeapMb })
     }
 
     @Test
-    fun `the sizes of the other eight axes are listed in the order of the product`() {
+    fun `the sizes of the other nine axes are listed in the order of the product`() {
         val sizes =
             listOf(
                 "allocationPolicies" to 2,
@@ -106,6 +117,7 @@ class GridTest {
                 "exportIntervalMinutes" to 2,
                 "tables" to 2,
                 "sampleFractions" to 2,
+                "seeds" to 2,
                 "collectors" to 2,
                 "maxHeapMb" to 3,
             )
@@ -116,14 +128,14 @@ class GridTest {
 
     @Test
     fun `the grid's hosts reach every workload without its own`() {
-        val hosts = grid.points().filter { it.workload == surf }.map { it.hosts }.distinct()
+        val hosts = grid.points().filter { it.workload.name == "surf" }.map { it.hosts }.distinct()
 
         assertEquals(listOf(100, 500), hosts)
     }
 
     @Test
     fun `a workload's own hosts replace the grid's`() {
-        val hosts = grid.points().filter { it.workload == borg }.map { it.hosts }.distinct()
+        val hosts = grid.points().filter { it.workload.name == "borg" }.map { it.hosts }.distinct()
 
         assertEquals(listOf(1000, 4000, 16000), hosts)
     }
@@ -147,16 +159,17 @@ class GridTest {
         assertEquals(5, point.exportIntervalMinutes)
         assertEquals(TableSet.ALL, point.tables)
         assertEquals(1.0, point.sampleFraction)
+        assertEquals(0, point.seed)
         assertEquals(Collector.DEFAULT, point.collector)
     }
 
     @Test
-    fun `an id names the ten values of its point`() {
+    fun `an id names the eleven values of its point`() {
         val bitbrains = GridWorkload(name = "bitbrains-small", path = "traces/bitbrains-small")
         val default = minimal.copy(workloads = listOf(bitbrains), hosts = listOf(16), maxHeapMb = listOf(4096))
 
-        assertEquals("bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m", default.points().single().id)
-        assertEquals("borg-h16000-core-mem-g5k-hourly-i30m-none-s0.5-serial-x256m", grid.points().last().id)
+        assertEquals("bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m", default.points().single().id)
+        assertEquals("borg-h16000-core-mem-g5k-hourly-i30m-none-s0.5-seed7-serial-x256m", grid.points().last().id)
     }
 
     @Test
@@ -203,9 +216,9 @@ class GridTest {
         for (point in flagged) {
             assertEquals(listOf(mem, nofail, nockpt), listOf(point.allocationPolicy, point.failureModel, point.checkpointModel), point.id)
             assertEquals(
-                listOf(5, TableSet.ALL, 1.0, Collector.DEFAULT),
+                listOf(5, TableSet.ALL, 1.0, 0, Collector.DEFAULT),
                 point.run {
-                    listOf(exportIntervalMinutes, tables, sampleFraction, collector)
+                    listOf(exportIntervalMinutes, tables, sampleFraction, seed, collector)
                 },
             )
         }
@@ -217,6 +230,39 @@ class GridTest {
         assertEquals(emptyList<GridPoint>(), grid.copy(collectors = emptyList()).points())
         assertEquals(emptyList<GridPoint>(), grid.copy(maxHeapMb = emptyList()).points())
         assertEquals(emptyList<GridPoint>(), minimal.copy(hosts = emptyList()).points(), "a workload without any hosts")
+    }
+
+    @Test
+    fun `a synthetic entry is a workload for each of its traces, each on every host count`() {
+        val points = minimal.copy(workloads = listOf(surf, plane)).points()
+
+        val traces = listOf("plane-t10-f1k", "plane-t10-f1k-eff", "plane-t100-f1k", "plane-t100-f1k-eff")
+        assertEquals(listOf("surf" to 100) + traces.flatMap { listOf(it to 4, it to 8) }, points.map { it.workload.name to it.hosts })
+    }
+
+    @Test
+    fun `a synthetic point reads the files of its trace with the loader its name says`() {
+        val point = minimal.copy(workloads = listOf(plane)).points()[2]
+
+        val trace = SyntheticTrace(entry = "plane", tasks = 10, fragments = 1000, efficient = true)
+        assertEquals(PointWorkload(name = "plane-t10-f1k-eff", path = "plane-t10-f1k", efficient = true, synthetic = trace), point.workload)
+    }
+
+    @Test
+    fun `each trace of a synthetic entry has reference points of its own`() {
+        val flagged = minimal.copy(workloads = listOf(plane)).points().filter { it.reference }
+
+        assertEquals(4, flagged.size)
+        assertTrue(flagged.all { it.hosts == 4 })
+    }
+
+    @Test
+    fun `the traces of a synthetic entry are counted without building them`() {
+        val sweep = SyntheticSweep(tasks = (1..1000).toList(), fragmentsPerTask = (1..1000).toList())
+        val wide = GridWorkload(name = "wide", synthetic = sweep)
+
+        assertEquals(1_000_000L, minimal.copy(workloads = listOf(wide)).workloadHostPairs())
+        assertEquals(3_000_000L, minimal.copy(workloads = listOf(wide), maxHeapMb = listOf(1, 2, 3)).pointCount())
     }
 
     @Test

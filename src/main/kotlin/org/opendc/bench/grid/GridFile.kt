@@ -79,8 +79,9 @@ private fun oneLine(e: RuntimeException): String {
 
 /** Every reason the grid cannot be measured as it is written, each naming the key and the entry it is about. */
 fun Grid.problems(): List<String> {
+    val sources = workloadSources() + syntheticIssues()
     val written =
-        emptyAxes() + hostlessWorkloads() + unsafeNames() + repeatedNames() + repeatedValues() +
+        emptyAxes() + hostlessWorkloads() + sources + unsafeNames() + repeatedNames() + repeatedValues() +
             sharedSpecs() + specIssues() + outOfRange()
 
     // The count is checked first, so that a product too large to hold is never built
@@ -89,7 +90,17 @@ fun Grid.problems(): List<String> {
         return written + "points: the grid has $count, more than the $MAX_POINTS it may have"
     }
 
-    return written + sharedPointNames()
+    val traces = workloads.sumOf { it.traceCount() }
+    if (traces > MAX_POINTS) {
+        return written + "workloads: the synthetic properties make $traces traces, more than the $MAX_POINTS a grid may have"
+    }
+
+    // The traces of an entry whose source has a problem cannot be built
+    if (sources.isNotEmpty()) {
+        return written
+    }
+
+    return written + repeatedTraceNames() + sharedPointNames()
 }
 
 private fun Grid.emptyAxes(): List<String> =
@@ -105,6 +116,33 @@ private fun Grid.hostlessWorkloads(): List<String> =
         }
     }
 
+/** A workload is either a stored trace or synthetic properties. */
+private fun Grid.workloadSources(): List<String> =
+    workloads.mapNotNull { workload ->
+        val key = "workloads '${workload.name}'"
+        when {
+            workload.path == null && workload.synthetic == null -> "$key: needs a path or synthetic properties"
+            workload.path != null && workload.synthetic != null -> "$key: has a path and synthetic properties, give it one of them"
+            workload.synthetic != null && workload.efficient -> "$key efficient: list the loaders under synthetic instead"
+            else -> null
+        }
+    }
+
+private fun Grid.syntheticIssues(): List<String> =
+    workloads.flatMap { workload ->
+        workload.synthetic?.problems().orEmpty().map { "workloads '${workload.name}' synthetic.$it" }
+    }
+
+/**
+ * Two entries could make traces of one name, such as a stored trace named like a trace of a
+ * synthetic entry. Two entries of one name are reported as such, and not again here.
+ */
+private fun Grid.repeatedTraceNames(): List<String> {
+    val entries = workloads.map { it.name }.repeated()
+
+    return (pointWorkloads().map { it.name }.repeated() - entries).map { "workloads: '$it' is the name of more than one trace" }
+}
+
 /** Names fill file names and CSV cells as they are. */
 private fun Grid.unsafeNames(): List<String> =
     names().filterNot { (_, name) -> SAFE_NAME.matches(name) }.map { (key, name) ->
@@ -119,6 +157,7 @@ private fun Grid.repeatedValues(): List<String> {
             exportIntervalMinutes.map { "exportIntervalMinutes" to it } +
             tables.map { "tables" to it } +
             sampleFractions.map { "sampleFractions" to it } +
+            seeds.map { "seeds" to it } +
             collectors.map { "collectors" to it } +
             maxHeapMb.map { "maxHeapMb" to it }
 
@@ -142,6 +181,7 @@ private fun Grid.outOfRange(): List<String> {
     return buildList {
         addAll(counts.filter { (_, count) -> count <= 0 }.distinct().map { (key, count) -> "$key: $count is not greater than zero" })
         addAll(sampleFractions.filterNot { it > 0.0 && it <= 1.0 }.distinct().map { "sampleFractions: $it is not above 0 and at most 1" })
+        addAll(seeds.filter { it < 0 }.distinct().map { "seeds: $it is less than zero" })
 
         if (pointTimeoutMinutes < 1) {
             add("pointTimeoutMinutes: $pointTimeoutMinutes is less than 1")

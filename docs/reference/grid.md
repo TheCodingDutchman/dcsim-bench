@@ -29,7 +29,7 @@ under three heap sizes.
 
 ## Axes
 
-A grid has ten axes.
+A grid has eleven axes.
 Each axis is a key of the grid file, and its value is a list.
 
 | Key | An entry is | Default |
@@ -42,6 +42,7 @@ Each axis is a key of the grid file, and its value is a list.
 | `exportIntervalMinutes` | The number of minutes between two exports. | `[5]` |
 | `tables` | The output tables to write: `ALL`, `HOST_ONLY` or `NONE`. | `["ALL"]` |
 | `sampleFractions` | The fraction of the trace to simulate, above 0 and at most 1. | `[1.0]` |
+| `seeds` | The seed that a run starts from, 0 or more. | `[0]` |
 | `collectors` | The garbage collector: `DEFAULT`, `SERIAL`, `G1` or `PARALLEL`. | `["DEFAULT"]` |
 | `maxHeapMb` | A maximum heap size, in MiB. | Required. |
 
@@ -51,6 +52,11 @@ A list that you write replaces the default.
 An *export* is the moment at which OpenDC writes the metrics of the simulation to its output
 tables.
 With `DEFAULT`, the JVM chooses the garbage collector.
+
+Only the failure model draws from the seed.
+The same failure model with another seed fails other hosts at other times, which can change the
+cost of a run a lot.
+Without failures, the seed changes nothing, and runs with different seeds are repeats.
 
 With the current version of OpenDC, a run with a sample fraction below 1 may not end.
 It can keep spinning on tasks that the sampling drew twice.
@@ -68,7 +74,8 @@ To count the points of a grid:
 
 1. Count the entries in the `hosts` list of each workload, and add these counts up.
    A workload without its own `hosts` uses the list of the grid.
-2. Multiply this sum by the number of entries on each of the other eight axes.
+   A [synthetic workload](../synthetic.md) counts once for each trace that it makes.
+2. Multiply this sum by the number of entries on each of the other nine axes.
 
 In the example above, both workloads use the `hosts` of the grid, which has two entries.
 The sum is 4.
@@ -90,12 +97,15 @@ fastest.
 ## Workloads and hosts
 
 Each entry of `workloads` describes one workload: a trace, and the way OpenDC loads it.
+An entry with `synthetic` describes traces that dcsim-bench generates, and stands for one workload
+per trace.
 
 | Key | Meaning |
 |---|---|
 | `name` | A short name for the workload. It appears in the point names. The results and the figures use it as the name of the trace. |
 | `path` | The directory that holds `tasks.parquet` and `fragments.parquet`, relative to the directory you pass as `--traces`. The path must not contain a space, a `%` or a drive letter. |
 | `efficient` | Set this to `true` to load the trace with the efficient trace loader of OpenDC. The tasks table must then have the column `num_fragments`. The default is `false`. |
+| `synthetic` | The properties of traces to generate, in place of `path` and `efficient`. [Synthetic workloads](../synthetic.md) describes them. |
 | `hosts` | The numbers of hosts to simulate this workload on. Optional. |
 
 The `hosts` of the grid apply to every workload that does not set its own.
@@ -211,11 +221,11 @@ The figures about the memory that a trace needs use only these runs.
 
 ## Point names
 
-The name of a point lists its value on each of the ten axes, separated by hyphens.
-A name always has all ten parts, also for an axis that the grid file leaves out.
+The name of a point lists its value on each of the eleven axes, separated by hyphens.
+A name always has all eleven parts, also for an axis that the grid file leaves out.
 
 ```text
-bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m
+bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m
 ```
 
 | Part | Axis | Meaning |
@@ -228,11 +238,12 @@ bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m
 | `i5m` | `exportIntervalMinutes` | An export every 5 minutes. |
 | `all` | `tables` | All output tables. |
 | `s1.0` | `sampleFractions` | The whole trace. |
+| `seed0` | `seeds` | Seed 0. |
 | `default` | `collectors` | The garbage collector that the JVM chooses. |
 | `x4096m` | `maxHeapMb` | A maximum heap of 4096 MiB. |
 
 The names of the files of a run start with the point name, followed by the number of the run:
-`bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m-1`.
+`bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m-1`.
 
 The name of a point depends only on its own values.
 You can therefore add values to an axis later.
@@ -291,11 +302,16 @@ If the file can be read, dcsim-bench checks the following rules and prints all t
 that it finds at once:
 
 - No list is empty.
-- Every workload has a number of hosts, its own or that of the grid.
+- Every workload has either a `path` or `synthetic` properties, and a number of hosts, its own or
+  that of the grid.
 - A name consists of letters, digits, `.`, `_` and `-`.
 - No axis has the same name twice or the same value twice.
   Two entries with the same spec are the same value, even under different names.
-- Every number is above zero, a sample fraction is at most 1, and `repeats` is at least 1.
+- Every number is above zero, a seed is 0 or more, a sample fraction is at most 1, and `repeats`
+  is at least 1.
+- The properties of a synthetic workload make traces: each task has a fragment, and each fragment
+  lasts at least a millisecond.
+- No two workloads make traces of the same name.
 - OpenDC accepts every spec.
 - No two points have the same name.
 - The grid has at most 100 000 points.
@@ -306,6 +322,6 @@ Every point simulates the same kind of datacenter, so that only the values on th
 
 - one cluster of identical hosts;
 - 16 cores of 2 GHz and 128 GiB of memory in each host;
-- one simulation, with seed 0.
+- one simulation, from the seed of the point.
 
 The number of hosts and the scheduler come from the axes.

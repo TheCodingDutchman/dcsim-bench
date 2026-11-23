@@ -29,7 +29,11 @@ import org.opendc.bench.run.PeakMemory
 import org.opendc.bench.run.RunRequest
 import org.opendc.bench.run.SIMULATED_FILE
 import org.opendc.bench.run.Simulated
+import org.opendc.sdk.model.resource.UriReference
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
+import org.opendc.sdk.model.workload.EfficientTraceWorkloadSpec
+import org.opendc.sdk.model.workload.TraceWorkloadSpec
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
@@ -41,9 +45,13 @@ import kotlin.system.exitProcess
  *
  * `STUB_ALLOC_MB`, `STUB_SLEEP_MS`, `STUB_LOG_LINES` and `STUB_EXIT` in the environment shape the run;
  * `STUB_SIMULATED=0` leaves the simulated seconds out, as no real run that exits cleanly does.
+ *
+ * Like a real run, it fails with [NO_TRACE] when the trace of its scenario is not where the request says.
  */
 object StubRun {
     const val SIMULATE_SECONDS = 0.25
+
+    const val NO_TRACE = 24
 
     const val OUTPUT_BYTES = 16
 
@@ -55,7 +63,11 @@ object StubRun {
     @JvmStatic
     fun main(args: Array<String>) {
         val request = Path.of(args.single())
-        SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(request))
+        val body = SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(request))
+
+        if (!Files.isRegularFile(Path.of(body.inputs, traceOf(body.scenario), "tasks.parquet"))) {
+            exitProcess(NO_TRACE)
+        }
 
         val held = ArrayList<ByteArray>()
         repeat(setting("STUB_ALLOC_MB", HELD_MB)) { held += ByteArray(1 shl 20) }
@@ -82,4 +94,14 @@ object StubRun {
         name: String,
         default: Int,
     ): Int = System.getenv(name)?.toInt() ?: default
+
+    private fun traceOf(scenario: ScenarioSpec): String {
+        val source =
+            when (val workload = scenario.workload) {
+                is TraceWorkloadSpec -> workload.source
+                is EfficientTraceWorkloadSpec -> workload.source
+                else -> error("not a trace: $workload")
+            }
+        return (source as UriReference).uri
+    }
 }

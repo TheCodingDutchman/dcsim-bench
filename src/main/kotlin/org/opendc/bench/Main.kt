@@ -39,15 +39,18 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.options.split
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
+import com.github.ajalt.clikt.parameters.types.restrictTo
+import org.opendc.bench.experiments.MAX_TOLERANCE_MB
 import org.opendc.bench.experiments.searchIdealMemory
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridReading
-import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.grid.readGrid
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.synthetic.writeTrace
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
@@ -58,6 +61,8 @@ fun main(args: Array<String>) =
     BenchCommand().subcommands(
         PlanCommand(),
         InspectCommand(),
+        WorkloadsCommand(),
+        GenerateCommand(),
         MeasureCommand(),
         RecordingsCommand(),
         ExperimentsCommand().subcommands(
@@ -79,10 +84,12 @@ class PlanCommand : CliktCommand(name = "plan") {
 
     override fun run() {
         val grid = usableGrid(gridFile)
-        val shapes = shapesOf(grid.workloads, traces)
+        val workloads = grid.pointWorkloads()
+        val shapes = shapesOf(workloads, traces)
 
-        for ((name, shape) in shapes) {
-            echo("$name: ${shape.describe()}")
+        for (workload in workloads) {
+            val generated = if (workload.synthetic != null) ", generated" else ""
+            echo("${workload.name}: ${shapes.getValue(workload.name).describe()}$generated")
         }
 
         // The DAS-5 job script takes the lines that hold " heap " for the points, so no other line may hold it
@@ -114,6 +121,47 @@ class InspectCommand : CliktCommand(name = "inspect") {
                     is TraceReading.Unreadable -> "$dir: the ${reading.table} table could not be read: ${reading.message}"
                 },
             )
+        }
+    }
+}
+
+class WorkloadsCommand : CliktCommand(name = "workloads") {
+    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
+    private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
+
+    override fun help(context: Context): String = "Print one CSV row per trace of a grid, with its properties, to join to the results."
+
+    override fun run() {
+        val workloads = usableGrid(gridFile).pointWorkloads()
+        val shapes = shapesOf(workloads, traces)
+
+        echo(WORKLOAD_COLUMNS.joinToString(","))
+        for (workload in workloads) {
+            echo(workloadRow(workload, shapes.getValue(workload.name)).joinToString(","))
+        }
+    }
+}
+
+class GenerateCommand : CliktCommand(name = "generate") {
+    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
+    private val out by option("--out").path(canBeFile = false).required()
+    private val only by option("--only", help = "the names of the traces to generate").split(",").default(emptyList())
+
+    override fun help(context: Context): String = "Write the synthetic traces of a grid, one directory each, as measure generates them."
+
+    override fun run() {
+        val traces = usableGrid(gridFile).pointWorkloads().mapNotNull { it.synthetic }
+
+        val unknown = only.toSet() - traces.map { it.name }.toSet()
+        if (unknown.isNotEmpty()) {
+            throw CliktError("--only names ${unknown.size} trace(s) the grid does not generate: ${unknown.joinToString()}")
+        }
+
+        // The two loaders of a trace read the same files
+        val chosen = traces.filter { only.isEmpty() || it.name in only }.distinctBy { it.filesName }
+        for (trace in chosen) {
+            writeTrace(trace, out.resolve(trace.filesName))
+            echo("${trace.filesName}: ${trace.shape.describe()}")
         }
     }
 }
@@ -155,13 +203,17 @@ class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
         "--increase-after",
         help = "after finding the minimum, raise the heap in steps to see what it does to the run time",
     ).flag()
+    private val toleranceMb by option(
+        "--tolerance-mb",
+        help = "stop once the heap that failed and the heap that finished are less than this many MiB apart",
+    ).int().restrictTo(1..MAX_TOLERANCE_MB).default(MAX_TOLERANCE_MB)
 
     override fun help(context: Context): String = "Search for the minimum memory allocation for each grid point."
 
     override fun run() {
         val job = options.job()
 
-        val written = searchIdealMemory(job, increaseAfterFound)
+        val written = searchIdealMemory(job, increaseAfterFound, toleranceMb)
         echo("$written row(s) written under ${job.out}")
     }
 }
@@ -186,7 +238,7 @@ private class MeasureOptions : OptionGroup() {
         }
 
         // Ends the command with a plain message when a trace cannot be read; measure() would throw
-        shapesOf(grid.workloads, traces)
+        shapesOf(grid.pointWorkloads(), traces)
 
         return MeasureJob(
             grid = grid,
@@ -218,11 +270,11 @@ private fun Grid.product(): String {
     val pairs = workloadHostPairs()
     val others = axisSizes().filterValues { it > 1 }.entries.joinToString("") { (key, size) -> " x $size $key" }
 
-    return "$pairs workload-host ${if (pairs == 1) "pair" else "pairs"}$others"
+    return "$pairs workload-host ${if (pairs == 1L) "pair" else "pairs"}$others"
 }
 
 private fun shapesOf(
-    workloads: List<GridWorkload>,
+    workloads: List<PointWorkload>,
     root: Path,
 ): Map<String, TraceShape> =
     when (val inventory = inventory(workloads, root)) {
@@ -231,5 +283,36 @@ private fun shapesOf(
     }
 
 private fun TraceShape.describe(): String = "$tasks tasks, $fragments fragments, ${spanSeconds.format()} s of simulated time"
+
+private val WORKLOAD_COLUMNS =
+    listOf(
+        "trace", "generated", "loader", "tasks", "fragments", "span_s", "task_seconds", "task_minutes", "tasks_at_once",
+        "cores", "steady", "staggered", "gpu",
+    )
+
+/** What the shape says of any trace, and the properties a synthetic one has; a stored trace leaves those cells empty. */
+private fun workloadRow(
+    workload: PointWorkload,
+    shape: TraceShape,
+): List<String> {
+    val trace = workload.synthetic
+    val known =
+        listOf(
+            workload.name,
+            (trace != null).toString(),
+            if (workload.efficient) "efficient-trace" else "trace",
+            shape.tasks.toString(),
+            shape.fragments.toString(),
+            shape.spanSeconds.toString(),
+        )
+
+    if (trace == null) {
+        return known + List(WORKLOAD_COLUMNS.size - known.size) { "" }
+    }
+
+    return known +
+        listOf(trace.taskSeconds, trace.taskMinutes, trace.tasksAtOnce, trace.cores, trace.steady, trace.staggered, trace.gpu)
+            .map { it.toString() }
+}
 
 private fun Double.format(): String = "%.0f".format(this)

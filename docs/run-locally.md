@@ -21,7 +21,7 @@ the grid has:
 ```text
 bitbrains-small: 50 tasks, 276979 fragments, 4559244 s of simulated time
 ...
-bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m  heap 4096 MB  shipped model says 3 s and 103 MB
+bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m  heap 4096 MB  shipped model says 3 s and 103 MB
 ...
 8 workload-host pairs x 2 tables x 3 maxHeapMb
 48 points, 1 repeat(s) each
@@ -56,8 +56,8 @@ With `--max-points 5` it stops after five runs, which takes less than a minute.
 For each run it prints how the run ended and how long it took:
 
 ```text
-12:20:12 INFO  Measure - Running bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m (repeat 1)
-12:20:15 INFO  Measure - bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m: OK after 3.0 s
+12:20:12 INFO  Measure - Running bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m (repeat 1)
+12:20:15 INFO  Measure - bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m: OK after 3.0 s
 ...
 5 row(s) written under build/profiler
 ```
@@ -139,6 +139,9 @@ uv run dcsim-bench-plots <output directory> <figures directory>
 5. Run `measure` as above, into an output directory of its own.
 
 If your traces are not public, keep the traces and their grid file outside this repository.
+
+To measure traces that differ in one property at a time, let dcsim-bench generate them.
+[Synthetic workloads](synthetic.md) shows how.
 
 ## Options of `measure`
 

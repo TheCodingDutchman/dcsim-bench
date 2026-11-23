@@ -32,7 +32,7 @@ import org.opendc.bench.grid.GridCheckpoint
 import org.opendc.bench.grid.GridFailure
 import org.opendc.bench.grid.GridPoint
 import org.opendc.bench.grid.GridPolicy
-import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.grid.scenario
 import org.opendc.bench.run.RunRequest
@@ -55,7 +55,7 @@ class WorkspaceTest {
 
     private val point =
         GridPoint(
-            workload = GridWorkload(name = "bb", path = "bitbrains-small"),
+            workload = PointWorkload(name = "bb", path = "bitbrains-small", efficient = false),
             hosts = 8,
             allocationPolicy = GridPolicy("mem", PrefabAllocationPolicySpec()),
             failureModel = GridFailure("nofail", NoFailureSpec),
@@ -63,6 +63,7 @@ class WorkspaceTest {
             exportIntervalMinutes = 5,
             tables = TableSet.HOST_ONLY,
             sampleFraction = 1.0,
+            seed = 0,
             collector = Collector.DEFAULT,
             maxHeapMb = 512,
             reference = true,

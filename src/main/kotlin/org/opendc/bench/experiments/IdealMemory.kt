@@ -26,6 +26,7 @@ import mu.KotlinLogging
 import org.opendc.bench.Inventory
 import org.opendc.bench.MeasureJob
 import org.opendc.bench.describe
+import org.opendc.bench.generatedTraces
 import org.opendc.bench.grid.GridPoint
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.inventory
@@ -35,10 +36,37 @@ import org.opendc.bench.report.Measurement
 import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.report.RunEnd
 import org.opendc.bench.run.ExitReason
+import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.trace.TraceShape
 import java.nio.file.Path
 
 private val logger = KotlinLogging.logger {}
+
+/** The coarsest tolerance of a search, which the plotting tool needs to find a search again. */
+const val MAX_TOLERANCE_MB = 64
+
+/** The rise after a search goes this far above the minimum. */
+private const val RISE_LIMIT = 1.5
+
+/** The rise after a search takes steps of this fraction of the minimum. */
+private const val RISE_STEPS = 20
+
+/**
+ * The heaps the rise after a search tries, from just above [minimumMb] to just past 1.5 times it,
+ * in steps of a twentieth of it and at least 1 MiB.
+ */
+fun heapsAfterSearch(minimumMb: Int): List<Int> {
+    val limit = (minimumMb * RISE_LIMIT).toInt()
+    val increment = maxOf(1, minimumMb / RISE_STEPS)
+
+    return buildList {
+        var heap = minimumMb
+        do {
+            heap += increment
+            add(heap)
+        } while (heap <= limit)
+    }
+}
 
 fun runReqMemProbePoint(
     point: GridPoint,
@@ -49,6 +77,8 @@ fun runReqMemProbePoint(
     settings: RunSettings,
     logsDir: Path,
     increaseAfterFound: Boolean,
+    toleranceMb: Int = MAX_TOLERANCE_MB,
+    runMain: String = RUN_MAIN,
     env: Map<String, String> = emptyMap(),
 ): List<Measurement> {
     val measurements = mutableListOf<Measurement>()
@@ -68,6 +98,7 @@ fun runReqMemProbePoint(
             workDir = workDir,
             settings = settings,
             log = logsDir.resolve("${probe.id}-$repeat.log"),
+            runMain = runMain,
             env = env,
         )
     }
@@ -112,36 +143,37 @@ fun runReqMemProbePoint(
 
         currentHeap = (highHeap + lowHeap) / 2
         iter++
-    } while (highHeap - lowHeap >= 64)
+    } while (highHeap - lowHeap >= toleranceMb)
 
     logger.info { "${point.id} minimum required memory: $currentHeap MB" }
 
     if (!failed && increaseAfterFound) {
-        val limit = (currentHeap * 1.5).toInt()
-        logger.info { "Increasing memory for ${point.id} up to $limit MB" }
+        logger.info { "Increasing memory for ${point.id} up to ${(currentHeap * RISE_LIMIT).toInt()} MB" }
 
-        val increment = currentHeap / 20
-        do {
-            currentHeap += increment
-
-            val measurement = probeAt(currentHeap)
+        for (heap in heapsAfterSearch(currentHeap)) {
+            val measurement = probeAt(heap)
             measurements.add(measurement)
 
             if (measurement.end == RunEnd.TimedOut) {
                 break
             }
-        } while (currentHeap <= limit)
+        }
     }
 
     return measurements
 }
 
+/**
+ * Searches the smallest heap of every point, starting at the shipped prediction and halving the
+ * bounds until they are closer than [toleranceMb]. A search writes its runs when it ends.
+ */
 fun searchIdealMemory(
     job: MeasureJob,
     increaseAfterFound: Boolean,
+    toleranceMb: Int = MAX_TOLERANCE_MB,
 ): Int {
     val shapes =
-        when (val inventory = inventory(job.grid.workloads, job.tracesRoot)) {
+        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
@@ -154,6 +186,7 @@ fun searchIdealMemory(
             .map { it.copy(maxHeapMb = shippedPrediction(it, shapes.getValue(it.workload.name)).peakMemoryMb.toInt()) }
             .distinct()
 
+    val traces = job.generatedTraces()
     try {
         for (point in starts) {
             for (repeat in 1..job.grid.repeats) {
@@ -170,11 +203,13 @@ fun searchIdealMemory(
                         point = point,
                         repeat = repeat,
                         shape = shapes.getValue(point.workload.name),
-                        tracesRoot = job.tracesRoot,
+                        tracesRoot = traces.rootFor(point.workload),
                         workDir = job.work.resolve(point.id),
                         settings = job.settings,
                         logsDir = job.out.resolve("logs"),
                         increaseAfterFound = increaseAfterFound,
+                        toleranceMb = toleranceMb,
+                        runMain = job.runMain,
                     )
 
                 for (measurement in measurements) {
@@ -186,6 +221,7 @@ fun searchIdealMemory(
             }
         }
     } finally {
+        traces.close()
         OutputFiles.mergeRows(job.out)
     }
 

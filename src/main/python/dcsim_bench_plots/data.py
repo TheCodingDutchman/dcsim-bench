@@ -18,9 +18,13 @@ SETTINGS = [
     "export_interval_s",
     "tables",
     "sample_fraction",
+    "seed",
     "collector",
     "heap_mb",
 ]
+
+# Settings a grid gained later, with the value every run had before: those runs did not record it
+ADDED_LATER = {"seed": 0}
 
 # Columns that hold a name, which is text whatever it spells
 NAMES = ["point", "trace", "allocation_policy", "failure_model", "checkpoint_model"]
@@ -80,7 +84,10 @@ def read_measurements(directory: Path) -> pd.DataFrame:
 def read_csv(file: Path) -> pd.DataFrame:
     """Only an empty cell is a missing value: pandas would otherwise read a model named None or NA as missing."""
     types = {name: str for name in NAMES} | {"reference": bool}
-    return pd.read_csv(file, dtype=types, keep_default_na=False, na_values=[""])
+    frame = pd.read_csv(file, dtype=types, keep_default_na=False, na_values=[""])
+
+    missing = {setting: value for setting, value in ADDED_LATER.items() if setting not in frame.columns}
+    return frame.assign(**missing)
 
 
 def is_current(frame: pd.DataFrame) -> bool:

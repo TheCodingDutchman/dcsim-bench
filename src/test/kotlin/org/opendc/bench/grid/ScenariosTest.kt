@@ -44,7 +44,7 @@ import org.opendc.sdk.runner.telemetry.sink.InMemorySink
 
 /** A point is only measured correctly if the scenario its run simulates is the point, setting for setting. */
 class ScenariosTest {
-    private val workload = GridWorkload(name = "surf", path = "traces/surf")
+    private val workload = PointWorkload(name = "surf", path = "traces/surf", efficient = false)
 
     private val coreMem = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem))
     private val g5k = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp))
@@ -60,6 +60,7 @@ class ScenariosTest {
             exportIntervalMinutes = 5,
             tables = TableSet.ALL,
             sampleFraction = 1.0,
+            seed = 0,
             collector = Collector.DEFAULT,
             maxHeapMb = 1024,
             reference = true,
@@ -81,12 +82,17 @@ class ScenariosTest {
     }
 
     @Test
-    fun `the trace path is the source, simulated once from seed zero as scenario zero`() {
+    fun `the trace path is the source, simulated once as scenario zero`() {
         val scenario = point.scenario()
 
         assertEquals(UriReference("traces/surf"), (scenario.workload as TraceWorkloadSpec).source)
-        assertEquals(0L, scenario.seed)
         assertEquals(0, scenario.id)
+    }
+
+    @Test
+    fun `the scenario runs from the point's seed`() {
+        assertEquals(0L, point.scenario().seed)
+        assertEquals(42L, point.copy(seed = 42).scenario().seed)
     }
 
     @Test
@@ -130,12 +136,12 @@ class ScenariosTest {
         // OpenDC reads a trace's memory in MiB. A trace in KB asks for a thousand times its memory, and OpenDC drops
         // every task that fits no host. Here task 740 of bitbrains-small asks for 32 cores, and three solvinity tasks
         // for more than 128 GiB.
-        assertEquals(1, tasksDropped(GridWorkload(name = "bitbrains-small", path = "bitbrains-small")))
-        assertEquals(3, tasksDropped(GridWorkload(name = "solvinity", path = "solvinity_small_efficient", efficient = true)))
+        assertEquals(1, tasksDropped(PointWorkload(name = "bitbrains-small", path = "bitbrains-small", efficient = false)))
+        assertEquals(3, tasksDropped(PointWorkload(name = "solvinity", path = "solvinity_small_efficient", efficient = true)))
     }
 
     /** The tasks OpenDC terminated on 64 hosts, which without failures are the tasks that fit no host. */
-    private fun tasksDropped(workload: GridWorkload): Int {
+    private fun tasksDropped(workload: PointWorkload): Int {
         val openDc =
             OpenDC
                 .builder()

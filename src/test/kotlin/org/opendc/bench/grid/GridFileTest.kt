@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.opendc.bench.synthetic.SyntheticSweep
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.inspectTrace
 import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
@@ -287,6 +288,7 @@ class GridFileTest {
                 "exportIntervalMinutes" to valid.copy(exportIntervalMinutes = emptyList()),
                 "tables" to valid.copy(tables = emptyList()),
                 "sampleFractions" to valid.copy(sampleFractions = emptyList()),
+                "seeds" to valid.copy(seeds = emptyList()),
                 "collectors" to valid.copy(collectors = emptyList()),
                 "maxHeapMb" to valid.copy(maxHeapMb = emptyList()),
             )
@@ -294,6 +296,65 @@ class GridFileTest {
         for ((key, grid) in emptied) {
             assertEquals(listOf("$key: must not be empty"), grid.problems())
         }
+    }
+
+    @Test
+    fun `a synthetic workload reads its properties from the file`() {
+        val grid =
+            gridOf(
+                """
+                { "workloads": [{ "name": "plane", "synthetic": { "tasks": [10, 100], "fragmentsPerTask": [5], "gpu": [false, true] } }],
+                  "hosts": [8], "maxHeapMb": [1024] }
+                """,
+            )
+
+        val sweep = SyntheticSweep(tasks = listOf(10, 100), fragmentsPerTask = listOf(5), gpu = listOf(false, true))
+        assertEquals(sweep, grid.workloads.single().synthetic)
+        assertEquals(4, grid.points().size)
+    }
+
+    @Test
+    fun `a workload is a trace at a path or synthetic properties, never both or neither`() {
+        val sweep = SyntheticSweep(tasks = listOf(10), fragmentsPerTask = listOf(1))
+
+        assertProblem(valid.copy(workloads = listOf(GridWorkload("t"))), "workloads 't'", "path", "synthetic")
+        assertProblem(valid.copy(workloads = listOf(GridWorkload("t", "p", synthetic = sweep))), "workloads 't'", "path", "synthetic")
+    }
+
+    @Test
+    fun `a synthetic workload lists its loaders among its properties`() {
+        val sweep = SyntheticSweep(tasks = listOf(10), fragmentsPerTask = listOf(1))
+
+        val loaderOutside = GridWorkload("t", efficient = true, synthetic = sweep)
+
+        assertProblem(valid.copy(workloads = listOf(loaderOutside)), "workloads 't' efficient", "synthetic")
+    }
+
+    @Test
+    fun `the problems of synthetic properties are reported under their workload`() {
+        val sweep = SyntheticSweep(tasks = listOf(0), fragmentsPerTask = listOf(1))
+
+        assertProblem(valid.copy(workloads = listOf(GridWorkload("t", synthetic = sweep))), "workloads 't' synthetic.tasks", "0")
+    }
+
+    @Test
+    fun `two entries may not make traces of the same name`() {
+        val stored = GridWorkload("a-t10-f10", "traces/a")
+        val synthetic = GridWorkload("a", synthetic = SyntheticSweep(tasks = listOf(10), fragments = listOf(10)))
+
+        assertProblem(valid.copy(workloads = listOf(stored, synthetic)), "a-t10-f10", "more than one")
+    }
+
+    @Test
+    fun `the synthetic example grid reads`() {
+        val grid =
+            when (val reading = readGrid(Path.of("src/main/resources/grids/synthetic.json"))) {
+                is GridReading.Read -> reading.grid
+                is GridReading.Rejected -> fail("rejected: ${reading.problems}")
+            }
+
+        assertTrue(grid.workloads.all { it.synthetic != null })
+        assertEquals(grid.pointCount(), grid.points().size.toLong())
     }
 
     @Test
@@ -359,6 +420,7 @@ class GridFileTest {
         assertProblem(valid.copy(exportIntervalMinutes = listOf(5, 5)), "exportIntervalMinutes", "5")
         assertProblem(valid.copy(tables = listOf(TableSet.NONE, TableSet.NONE)), "tables", "NONE")
         assertProblem(valid.copy(sampleFractions = listOf(0.5, 0.5)), "sampleFractions", "0.5")
+        assertProblem(valid.copy(seeds = listOf(3, 3)), "seeds", "3")
         assertProblem(valid.copy(collectors = listOf(Collector.G1, Collector.G1)), "collectors", "G1")
         assertProblem(valid.copy(maxHeapMb = listOf(512, 512)), "maxHeapMb", "512")
     }
@@ -382,6 +444,17 @@ class GridFileTest {
         assertProblem(valid.copy(workloads = negativeOnBorg), "workloads 'borg'", "hosts", "-4")
         assertProblem(valid.copy(exportIntervalMinutes = listOf(0)), "exportIntervalMinutes", "0")
         assertProblem(valid.copy(maxHeapMb = listOf(-1)), "maxHeapMb", "-1")
+    }
+
+    @Test
+    fun `a seed is zero or more`() {
+        assertProblem(valid.copy(seeds = listOf(0, -1)), "seeds", "-1")
+        assertEquals(emptyList<String>(), valid.copy(seeds = listOf(0, 1, 42)).problems())
+    }
+
+    @Test
+    fun `seeds read from the file`() {
+        assertEquals(listOf(0, 1, 2), gridOf(fileWith(""""seeds": [0, 1, 2]""")).seeds)
     }
 
     @Test
@@ -459,7 +532,7 @@ class GridFileTest {
         val problems = grid.problems()
 
         assertEquals(1, problems.size, problems.toString())
-        assertTrue("surf-h100-a-b-c-nockpt-i5m-all-s1.0-default-x4096m" in problems.single(), problems.toString())
+        assertTrue("surf-h100-a-b-c-nockpt-i5m-all-s1.0-seed0-default-x4096m" in problems.single(), problems.toString())
     }
 
     @Test
@@ -491,7 +564,7 @@ class GridFileTest {
         assertEquals(48, grid.points().size)
         assertEquals(listOf(4096, 1024, 256), grid.maxHeapMb)
         for (workload in grid.workloads) {
-            val reading = inspectTrace(Path.of(workload.path))
+            val reading = inspectTrace(Path.of(workload.path!!))
             assertTrue(reading is TraceReading.Readable, "${workload.name}: $reading")
         }
     }

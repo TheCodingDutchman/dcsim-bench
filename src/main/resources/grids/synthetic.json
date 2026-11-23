@@ -1,0 +1,21 @@
+{
+  "workloads": [
+    {
+      "name": "mix",
+      "synthetic": {
+        "tasks": [100, 10000],
+        "fragments": [1000000],
+        "efficient": [false, true]
+      },
+      "hosts": [64]
+    }
+  ],
+  "failureModels": [
+    { "name": "nofail", "spec": { "type": "none" } },
+    { "name": "G5k06Exp", "spec": { "type": "prefab", "prefabName": "G5k06Exp" } }
+  ],
+  "seeds": [0, 1],
+  "tables": ["NONE"],
+  "maxHeapMb": [1024],
+  "pointTimeoutMinutes": 10
+}

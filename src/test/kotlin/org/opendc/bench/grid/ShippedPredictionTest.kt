@@ -42,7 +42,7 @@ class ShippedPredictionTest {
 
     private val point =
         GridPoint(
-            workload = GridWorkload(name = "bitbrains-small", path = "bitbrains-small"),
+            workload = PointWorkload(name = "bitbrains-small", path = "bitbrains-small", efficient = false),
             hosts = 8,
             allocationPolicy = GridPolicy("mem", PrefabAllocationPolicySpec()),
             failureModel = GridFailure("nofail", NoFailureSpec),
@@ -50,6 +50,7 @@ class ShippedPredictionTest {
             exportIntervalMinutes = 5,
             tables = TableSet.ALL,
             sampleFraction = 1.0,
+            seed = 0,
             collector = Collector.DEFAULT,
             maxHeapMb = 1024,
             reference = true,

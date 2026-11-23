@@ -91,7 +91,7 @@ class CommandsTest {
 
         assertTrue(lines[0].matches(Regex("bb: 50 tasks, 276979 fragments, \\d+ s of simulated time")), lines[0])
         assertTrue(lines[1].startsWith("bb-starved: 50 tasks, "), lines[1])
-        assertEquals("bb-h8-mem-nofail-nockpt-i5m-all-s1.0-default-x512m  heap 512 MB  shipped model says 3 s and 103 MB", lines[2])
+        assertEquals("bb-h8-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x512m  heap 512 MB  shipped model says 3 s and 103 MB", lines[2])
     }
 
     @Test

@@ -11,7 +11,7 @@ import pandas as pd
 
 HEADER = (
     "point,repeat,reference,trace,tasks,fragments,span_s,hosts,allocation_policy,failure_model,checkpoint_model,"
-    "export_interval_s,tables,sample_fraction,loader,active_processors,collector,heap_mb,predicted_heap_mb,"
+    "export_interval_s,tables,sample_fraction,seed,loader,active_processors,collector,heap_mb,predicted_heap_mb,"
     "predicted_seconds,exit_code,exit_reason,wall_s,simulate_s,cpu_total_s,cpu_simulation_s,cpu_writer_s,cpu_gc_s,"
     "cpu_jit_s,cpu_other_s,rss_peak_mb,vm_hwm_mb,heap_peak_used_mb,heap_after_gc_peak_mb,gc_pause_s,gc_count,"
     "output_bytes,java_loading_share,java_simulating_share,java_exporting_share,java_other_share"
@@ -26,6 +26,7 @@ AXES = {
     "export_interval_s": (300, 60),
     "tables": ("ALL", "NONE", "HOST_ONLY"),
     "sample_fraction": (1.0, 0.1),
+    "seed": (0,),
     "collector": ("DEFAULT", "SERIAL", "G1"),
     "heap_mb": (4096, 1024, 256),
 }
@@ -86,7 +87,7 @@ def row(trace: str = "surf", **overrides) -> dict:
     values["point"] = (
         f"{trace}-h{values['hosts']}-{values['allocation_policy']}-{values['failure_model']}"
         f"-{values['checkpoint_model']}-i{values['export_interval_s'] // 60}m-{values['tables'].lower()}"
-        f"-s{values['sample_fraction']}-{values['collector'].lower()}-x{values['heap_mb']}m"
+        f"-s{values['sample_fraction']}-seed{values['seed']}-{values['collector'].lower()}-x{values['heap_mb']}m"
     )
     on_first_values = all(values[setting] == first for setting, first in REFERENCE.items() if setting != "heap_mb")
     values.setdefault("reference", on_first_values)

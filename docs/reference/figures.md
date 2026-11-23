@@ -108,7 +108,8 @@ The experiment `find-min-memory` searches for the smallest heap with which each 
 finishes.
 It starts at the predicted heap, and halves the distance between the largest heap that failed
 and the smallest heap that finished.
-When the two are less than 64 MiB apart, it logs their middle as the minimum.
+When the two are closer than the tolerance of the search, it logs their middle as the minimum.
+The tolerance is 64 MiB, or less with the option `--tolerance-mb`.
 
 The results hold only the runs, not the logged minimum.
 The figures therefore repeat the search with the outcome of each run, and arrive at the same

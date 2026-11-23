@@ -24,11 +24,12 @@ package org.opendc.bench
 
 import mu.KotlinLogging
 import org.opendc.bench.grid.Grid
-import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
 import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.run.RUN_MAIN
+import org.opendc.bench.synthetic.GeneratedTraces
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
@@ -43,12 +44,19 @@ sealed interface Inventory {
     data class Broken(val trace: String, val reading: TraceReading) : Inventory
 }
 
+/** The shape of each trace: a stored one from its footers, a synthetic one from its properties, without generating it. */
 fun inventory(
-    workloads: List<GridWorkload>,
+    workloads: List<PointWorkload>,
     tracesRoot: Path,
 ): Inventory {
     val shapes = mutableMapOf<String, TraceShape>()
     for (workload in workloads) {
+        val synthetic = workload.synthetic
+        if (synthetic != null) {
+            shapes[workload.name] = synthetic.shape
+            continue
+        }
+
         when (val reading = inspectTrace(tracesRoot.resolve(workload.path))) {
             is TraceReading.Readable -> shapes[workload.name] = reading.shape
             is TraceReading.Missing, is TraceReading.Unreadable -> return Inventory.Broken(workload.name, reading)
@@ -67,8 +75,8 @@ fun describe(broken: Inventory.Broken): String =
 /**
  * Which points to run, from where, into which directory, with which entrypoint.
  *
- * @property work Where a point runs while it is measured: node-local storage on a cluster, so that
- *   its timings do not pay for a shared file system.
+ * @property work Where a point runs while it is measured, and where its synthetic trace is generated:
+ *   node-local storage on a cluster, so that its timings do not pay for a shared file system.
  * @property only When not empty, the point ids to run and nothing else.
  * @property maxPoints How many rows to write before stopping, so a run fits a job's time limit.
  */
@@ -85,18 +93,20 @@ data class MeasureJob(
 
 /**
  * Runs every point and repeat of the grid that has no row yet, and writes the row and the series of
- * each run as soon as it ends. Rebuilds the merged CSV however the campaign ends, and returns how
- * many rows it wrote.
+ * each run as soon as it ends. A synthetic trace is generated before the first of its points runs,
+ * and removed when the next trace is due. Rebuilds the merged CSV however the campaign ends, and
+ * returns how many rows it wrote.
  */
 fun measure(job: MeasureJob): Int {
     val shapes =
-        when (val inventory = inventory(job.grid.workloads, job.tracesRoot)) {
+        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
     val done = OutputFiles.doneKeys(job.out)
     var written = 0
 
+    val traces = job.generatedTraces()
     try {
         for (point in job.grid.points()) {
             if (job.only.isNotEmpty() && point.id !in job.only) {
@@ -117,7 +127,7 @@ fun measure(job: MeasureJob): Int {
                         point = point,
                         repeat = repeat,
                         shape = shapes.getValue(point.workload.name),
-                        tracesRoot = job.tracesRoot,
+                        tracesRoot = traces.rootFor(point.workload),
                         workDir = job.work.resolve(point.id),
                         settings = job.settings,
                         log = job.out.resolve("logs").resolve("${point.id}-$repeat.log"),
@@ -131,8 +141,12 @@ fun measure(job: MeasureJob): Int {
             }
         }
     } finally {
+        traces.close()
         OutputFiles.mergeRows(job.out)
     }
 
     return written
 }
+
+/** Under a name of this process, so that two commands that share a work directory never remove each other's traces. */
+fun MeasureJob.generatedTraces(): GeneratedTraces = GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)

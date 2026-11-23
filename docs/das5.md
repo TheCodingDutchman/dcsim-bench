@@ -73,6 +73,9 @@ scp traces/profiler-grid.json $DAS:/var/scratch/$DAS_USER/dcsim-bench/grid.json
 The option `-R` makes `rsync` keep the path of each trace, so that the trace paths in the grid
 file still match.
 
+A grid of [synthetic workloads](synthetic.md) needs no traces.
+Each job generates its trace on the local disk of its node, so upload only the grid file.
+
 The grid file of this example gives each trace its own numbers of hosts, and one heap size:
 
 ```json
@@ -177,6 +180,11 @@ sbatch --time=00:40:00 --array=1-<N>%4 $BENCH_HOME/das5/profile.sbatch \
 
 A task runs the whole search for its point, and it writes the results only at the end.
 All the runs of a search must therefore fit into the time limit of one job.
+
+The search stops when the heap that failed and the heap that finished are less than 64 MiB apart.
+For a smaller trace, ask for a finer search with `--tolerance-mb`, for example
+`experiments find-min-memory --increase-after --tolerance-mb 8`.
+Each halving of the distance adds one run to the search.
 
 Give an experiment an output directory of its own.
 Its runs are named like the points of a grid, so they would mix with your measurements.

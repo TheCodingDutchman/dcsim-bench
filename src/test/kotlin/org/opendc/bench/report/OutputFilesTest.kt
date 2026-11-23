@@ -32,7 +32,7 @@ import org.opendc.bench.grid.GridCheckpoint
 import org.opendc.bench.grid.GridFailure
 import org.opendc.bench.grid.GridPoint
 import org.opendc.bench.grid.GridPolicy
-import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.grid.Prediction
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.probe.ClassBytes
@@ -62,7 +62,7 @@ class OutputFilesTest {
 
     private val point =
         GridPoint(
-            workload = GridWorkload(name = "surf", path = "traces/surf"),
+            workload = PointWorkload(name = "surf", path = "traces/surf", efficient = false),
             hosts = 8,
             allocationPolicy = GridPolicy("core-mem", PrefabAllocationPolicySpec(SchedulerPrefabSpec.CoreMem)),
             failureModel = GridFailure("g5k", PrefabFailureSpec(FailurePrefabSpec.G5k06Exp)),
@@ -70,6 +70,7 @@ class OutputFilesTest {
             exportIntervalMinutes = 5,
             tables = TableSet.ALL,
             sampleFraction = 1.0,
+            seed = 3,
             collector = Collector.DEFAULT,
             maxHeapMb = 512,
             reference = true,
@@ -131,7 +132,7 @@ class OutputFilesTest {
     fun `the header is the one the plots read`() {
         assertEquals(
             "point,repeat,reference,trace,tasks,fragments,span_s,hosts,allocation_policy,failure_model,checkpoint_model," +
-                "export_interval_s,tables,sample_fraction,loader,active_processors,collector,heap_mb,predicted_heap_mb," +
+                "export_interval_s,tables,sample_fraction,seed,loader,active_processors,collector,heap_mb,predicted_heap_mb," +
                 "predicted_seconds,exit_code,exit_reason,wall_s,simulate_s," +
                 "cpu_total_s,cpu_simulation_s,cpu_writer_s,cpu_gc_s,cpu_jit_s,cpu_other_s,rss_peak_mb," +
                 "vm_hwm_mb,heap_peak_used_mb,heap_after_gc_peak_mb,gc_pause_s,gc_count,output_bytes," +
@@ -149,7 +150,8 @@ class OutputFilesTest {
     fun `a row names its point's entries, and carries its heap and its place on the reference slice`() {
         val cells = cells(measurement())
 
-        assertEquals("surf-h8-core-mem-g5k-hourly-i5m-all-s1.0-default-x512m", cells.getValue("point"))
+        assertEquals("surf-h8-core-mem-g5k-hourly-i5m-all-s1.0-seed3-default-x512m", cells.getValue("point"))
+        assertEquals("3", cells.getValue("seed"))
         assertEquals("surf", cells.getValue("trace"))
         assertEquals("core-mem", cells.getValue("allocation_policy"))
         assertEquals("g5k", cells.getValue("failure_model"))

@@ -38,14 +38,18 @@ import org.opendc.sdk.model.workload.EfficientTraceWorkloadSpec
 import org.opendc.sdk.model.workload.TraceWorkloadSpec
 import org.opendc.sdk.model.workload.WorkloadSpec
 
-private const val CORES_PER_HOST = 16
-private const val CORE_GHZ = 2
-private const val MEMORY_GIB = 128
+/** The cores of every simulated host. */
+const val HOST_CORES = 16
+
+/** The speed of every core of a simulated host. */
+const val HOST_CORE_GHZ = 2
+
+private const val HOST_MEMORY_GIB = 128
 
 /**
  * The scenario a point runs: one cluster of identical hosts, the point's trace, loader, sampling
  * and export settings, its allocation policy, failure model and checkpoint model, and nothing else
- * that could move the cost. It runs once, from seed zero, as scenario zero.
+ * that could move the cost. It runs once, from the point's seed, as scenario zero.
  */
 fun GridPoint.scenario(): ScenarioSpec =
     ScenarioSpec(
@@ -60,11 +64,11 @@ fun GridPoint.scenario(): ScenarioSpec =
             ),
         failureModel = failureModel.spec,
         checkpointModel = checkpointModel.spec,
-        seed = 0,
+        seed = seed.toLong(),
         id = 0,
     )
 
-/** The trace's path is resolved under the traces root of the run. */
+/** The trace's path is resolved under the traces root of the run, which for a synthetic trace is where it was generated. */
 private fun GridPoint.workload(): WorkloadSpec {
     val source = UriReference(workload.path)
     return if (workload.efficient) {
@@ -85,8 +89,8 @@ private fun topology(hosts: Int): TopologySpec =
                                 listOf(
                                     HostSpec(
                                         count = hosts,
-                                        cpu = CpuSpec(coreCount = CORES_PER_HOST, coreSpeed = CORE_GHZ.ghz),
-                                        memory = MemorySpec(size = MEMORY_GIB.gib),
+                                        cpu = CpuSpec(coreCount = HOST_CORES, coreSpeed = HOST_CORE_GHZ.ghz),
+                                        memory = MemorySpec(size = HOST_MEMORY_GIB.gib),
                                     ),
                                 ),
                         ),

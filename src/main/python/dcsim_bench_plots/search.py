@@ -10,7 +10,7 @@ import pandas as pd
 
 from .data import KILLED, OUT_OF_MEMORY, SETTINGS
 
-# The search stops once its bounds are closer than this many MiB
+# A search stops once its bounds are closer than its tolerance, which is at most this many MiB
 RESOLUTION_MB = 64
 
 # What makes two runs part of the same search: every setting but the heap, and the repeat
@@ -37,18 +37,22 @@ def searches(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def replay(runs: pd.DataFrame) -> dict | None:
-    """The bisection of one search, step by step; None as soon as a step asks for a heap no run had."""
+    """The bisection of one search, step by step, for as long as the runs answer its steps.
+
+    A search ends when its bounds are closer than its tolerance, and the step after its end has no run. The replay
+    follows the runs until a step has none, so it finds a search of any tolerance up to `RESOLUTION_MB`. It is None
+    when the runs stop answering before the bounds are that close.
+    """
     outcomes = dict(zip(runs["heap_mb"], runs["exit_reason"]))
 
     # The search starts at the shipped prediction, which Kotlin's toInt() truncates
     start = int(runs["predicted_heap_mb"].iloc[0])
     low, high, heap = 0, 2 * start, start
     step = 0
+    tried = set()
 
-    while True:
-        if heap not in outcomes:
-            return None
-
+    while heap in outcomes and heap not in tried:
+        tried.add(heap)
         ending = outcomes[heap]
         timed_out = ending == KILLED
 
@@ -64,8 +68,10 @@ def replay(runs: pd.DataFrame) -> dict | None:
             heap = (high + low) // 2
 
         step += 1
-        if high - low < RESOLUTION_MB:
-            return found(start, low, high, heap, settled=True)
+
+    if high - low < RESOLUTION_MB:
+        return found(start, low, high, heap, settled=True)
+    return None
 
 
 def found(start: int, low: int, high: int, minimum: int, settled: bool) -> dict:

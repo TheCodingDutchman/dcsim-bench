@@ -126,7 +126,7 @@ def test_load_prefers_the_row_files_over_a_stale_merged_csv(tmp_path):
     assert len(dataset.measurements) == len(frame)
 
 
-@pytest.mark.parametrize("missing", ["reference", *SETTINGS])
+@pytest.mark.parametrize("missing", ["reference", *[setting for setting in SETTINGS if setting != "seed"]])
 def test_load_skips_a_row_file_that_lacks_a_column_of_the_grid(missing, tmp_path):
     write_rows(pd.DataFrame([row(), row(tables="NONE")]), tmp_path)
     pd.DataFrame([row(hosts=64)]).drop(columns=missing).to_csv(tmp_path / "rows" / "incomplete-1.csv", index=False)
@@ -134,6 +134,14 @@ def test_load_skips_a_row_file_that_lacks_a_column_of_the_grid(missing, tmp_path
     dataset = load(tmp_path)
 
     assert list(dataset.measurements["hosts"]) == [16, 16]
+
+
+def test_a_run_from_before_the_seed_axis_ran_from_seed_zero(tmp_path):
+    write_rows(pd.DataFrame([row(), row(tables="NONE")]).drop(columns="seed"), tmp_path)
+
+    dataset = load(tmp_path)
+
+    assert list(dataset.measurements["seed"]) == [0, 0]
 
 
 def test_load_skips_the_row_files_of_an_older_dcsim_bench(tmp_path):

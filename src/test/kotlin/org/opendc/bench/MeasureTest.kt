@@ -30,11 +30,13 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridWorkload
+import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.StubRun
 import org.opendc.bench.probe.CodeComponent
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.synthetic.SyntheticSweep
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -159,8 +161,23 @@ class MeasureTest {
     }
 
     @Test
+    fun `a synthetic point runs on its generated trace, and the trace is gone afterwards`() {
+        val sweep = SyntheticSweep(tasks = listOf(4), fragmentsPerTask = listOf(2), efficient = listOf(false, true))
+        val grid = Grid(workloads = listOf(GridWorkload(name = "plane", synthetic = sweep)), hosts = listOf(8), maxHeapMb = listOf(256))
+        val work = dir.resolve("scratch")
+
+        assertEquals(2, measure(job(grid, work = work)))
+
+        val lines = Files.readAllLines(dir.resolve("out/measurements.csv"))
+        val rows = lines.drop(1).map { lines.first().split(',').zip(it.split(',')).toMap() }
+        assertEquals(listOf("OK", "OK"), rows.map { it.getValue("exit_reason") }, "each run found its trace")
+        assertEquals(setOf("plane-t4-f8", "plane-t4-f8-eff"), rows.map { it.getValue("trace") }.toSet())
+        assertTrue(!Files.exists(work) || work.listDirectoryEntries().isEmpty(), "no generated trace is left")
+    }
+
+    @Test
     fun `an unreadable trace is reported before anything runs`() {
-        val workloads = listOf(GridWorkload(name = "missing", path = "nowhere"))
+        val workloads = listOf(PointWorkload(name = "missing", path = "nowhere", efficient = false))
 
         val inventory = inventory(workloads, dir)
 

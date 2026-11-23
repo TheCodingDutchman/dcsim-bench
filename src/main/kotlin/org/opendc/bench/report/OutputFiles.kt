@@ -56,7 +56,7 @@ object OutputFiles {
     val COLUMNS =
         listOf(
             "point", "repeat", "reference", "trace", "tasks", "fragments", "span_s", "hosts", "allocation_policy",
-            "failure_model", "checkpoint_model", "export_interval_s", "tables", "sample_fraction", "loader",
+            "failure_model", "checkpoint_model", "export_interval_s", "tables", "sample_fraction", "seed", "loader",
             "active_processors", "collector", "heap_mb", "predicted_heap_mb", "predicted_seconds", "exit_code",
             "exit_reason", "wall_s", "simulate_s", "cpu_total_s", "cpu_simulation_s", "cpu_writer_s", "cpu_gc_s",
             "cpu_jit_s", "cpu_other_s", "rss_peak_mb", "vm_hwm_mb", "heap_peak_used_mb", "heap_after_gc_peak_mb",
@@ -222,6 +222,7 @@ object OutputFiles {
             (m.point.exportIntervalMinutes * SECONDS_PER_MINUTE).toString(),
             m.point.tables.name,
             m.point.sampleFraction.cell(),
+            m.point.seed.toString(),
             if (m.point.workload.efficient) "efficient-trace" else "trace",
             m.activeProcessors.toString(),
             m.point.collector.name,

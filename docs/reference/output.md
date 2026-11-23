@@ -6,7 +6,7 @@ This page describes the files in it.
 ## Layout
 
 A run is named after its point and its number, as in
-`bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-default-x4096m-1`.
+`bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m-1`.
 Every file of a run has that name.
 
 | Path | Contents |
@@ -37,6 +37,10 @@ The plotting tool ignores it too.
 If a directory holds only such rows, the plotting tool stops and says so.
 After you upgrade dcsim-bench, use a new output directory.
 
+The column `seed` is the one exception for the plotting tool.
+A result from before the seed axis has no such column, and the plotting tool reads it as seed 0,
+which every run used then.
+
 ## Columns of `measurements.csv`
 
 A cell is empty when dcsim-bench could not measure the value.
@@ -52,7 +56,7 @@ One MiB is 1024 × 1024 bytes.
 | `point` | The name of the point. |
 | `repeat` | The number of the run, starting at 1. |
 | `reference` | `true` if the point has the first value on every axis other than the workload and the heap, and `false` if not. The figures use this column to find the [reference point](grid.md#the-reference-point) of a trace. |
-| `trace` | The name of the workload. |
+| `trace` | The name of the workload. For a synthetic workload, the name of its trace, such as `mix-t100-f1M`. |
 | `tasks` | The number of tasks in the trace. |
 | `fragments` | The number of fragments in the trace. |
 | `span_s` | The simulated time that the trace covers, in seconds. |
@@ -63,6 +67,7 @@ One MiB is 1024 × 1024 bytes.
 | `export_interval_s` | The time between two exports, in seconds. |
 | `tables` | The output tables that the run writes: `ALL`, `HOST_ONLY` or `NONE`. |
 | `sample_fraction` | The fraction of the trace that the run simulates. |
+| `seed` | The seed that the run started from. |
 | `loader` | The trace loader: `trace` or `efficient-trace`. |
 | `active_processors` | The number of processors that the run can use. |
 | `collector` | The garbage collector. |
