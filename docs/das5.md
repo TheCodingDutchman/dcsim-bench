@@ -73,7 +73,7 @@ scp traces/profiler-grid.json $DAS:/var/scratch/$DAS_USER/dcsim-bench/grid.json
 The option `-R` makes `rsync` keep the path of each trace, so that the trace paths in the grid
 file still match.
 
-A grid of [synthetic workloads](synthetic.md) needs no traces.
+A grid of [synthetic workloads](reference/synthetic.md) needs no traces.
 Each job generates its trace on the local disk of its node, so upload only the grid file.
 
 The grid file of this example gives each trace its own numbers of hosts, and one heap size:

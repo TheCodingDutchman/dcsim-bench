@@ -27,9 +27,9 @@ The documentation is at <https://thecodingdutchman.github.io/bench-opendc/>.
 * [Set up](https://thecodingdutchman.github.io/bench-opendc/setup/) the repository.
 * [Run locally](https://thecodingdutchman.github.io/bench-opendc/run-locally/) on the example traces.
 * [Run on DAS-5](https://thecodingdutchman.github.io/bench-opendc/das5/) for large traces.
-* [Generate synthetic workloads](https://thecodingdutchman.github.io/bench-opendc/synthetic/) that vary one property at a time.
 * Reference for the
   [grid file](https://thecodingdutchman.github.io/bench-opendc/reference/grid/),
+  the [synthetic workloads](https://thecodingdutchman.github.io/bench-opendc/reference/synthetic/) that vary one property at a time,
   the [output files](https://thecodingdutchman.github.io/bench-opendc/reference/output/) and
   the [figures](https://thecodingdutchman.github.io/bench-opendc/reference/figures/).
 

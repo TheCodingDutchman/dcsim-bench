@@ -74,7 +74,7 @@ To count the points of a grid:
 
 1. Count the entries in the `hosts` list of each workload, and add these counts up.
    A workload without its own `hosts` uses the list of the grid.
-   A [synthetic workload](../synthetic.md) counts once for each trace that it makes.
+   A [synthetic workload](synthetic.md) counts once for each trace that it makes.
 2. Multiply this sum by the number of entries on each of the other nine axes.
 
 In the example above, both workloads use the `hosts` of the grid, which has two entries.
@@ -105,7 +105,7 @@ per trace.
 | `name` | A short name for the workload. It appears in the point names. The results and the figures use it as the name of the trace. |
 | `path` | The directory that holds `tasks.parquet` and `fragments.parquet`, relative to the directory you pass as `--traces`. The path must not contain a space, a `%` or a drive letter. |
 | `efficient` | Set this to `true` to load the trace with the efficient trace loader of OpenDC. The tasks table must then have the column `num_fragments`. The default is `false`. |
-| `synthetic` | The properties of traces to generate, in place of `path` and `efficient`. [Synthetic workloads](../synthetic.md) describes them. |
+| `synthetic` | The properties of traces to generate, in place of `path` and `efficient`. [Synthetic workloads](synthetic.md) describes them. |
 | `hosts` | The numbers of hosts to simulate this workload on. Optional. |
 
 The `hosts` of the grid apply to every workload that does not set its own.

@@ -13,10 +13,10 @@ nav = [
     { "Set up" = "setup.md" },
     { "Run locally" = "run-locally.md" },
     { "Run on DAS-5" = "das5.md" },
-    { "Synthetic workloads" = "synthetic.md" },
   ] },
   { "Reference" = [
     { "Grid file" = "reference/grid.md" },
+    { "Synthetic workloads" = "reference/synthetic.md" },
     { "Output files" = "reference/output.md" },
     { "Figures" = "reference/figures.md" },
     { "How a run is measured" = "reference/how-it-works.md" },

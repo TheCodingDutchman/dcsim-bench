@@ -53,4 +53,4 @@ The `plan` command shows the number before anything runs.
 1. [Set up](setup.md) the repository.
 2. [Run locally](run-locally.md) on the example traces.
 3. [Run on DAS-5](das5.md) when a trace needs more memory or time than your machine has.
-4. Generate [synthetic workloads](synthetic.md) to vary one property of a trace at a time.
+4. Generate [synthetic workloads](reference/synthetic.md) to vary one property of a trace at a time.

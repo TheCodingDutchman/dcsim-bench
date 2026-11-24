@@ -141,7 +141,7 @@ uv run dcsim-bench-plots <output directory> <figures directory>
 If your traces are not public, keep the traces and their grid file outside this repository.
 
 To measure traces that differ in one property at a time, let dcsim-bench generate them.
-[Synthetic workloads](synthetic.md) shows how.
+[Synthetic workloads](reference/synthetic.md) shows how.
 
 ## Options of `measure`
 
