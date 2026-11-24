@@ -1,0 +1,37 @@
+{
+  "name": "dcsim-bench",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  "mounts": [
+    "source=dcsim-bench-gradle,target=/home/vscode/.gradle,type=volume",
+    "source=dcsim-bench-m2,target=/home/vscode/.m2,type=volume"
+  ],
+  "containerEnv": {
+    "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv"
+  },
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:${containerWorkspaceFolder}/build/install/dcsim-bench/bin"
+  },
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Documentation preview"
+    }
+  },
+  "customizations": {
+    "jetbrains": {
+      "backend": "IntelliJ"
+    },
+    "vscode": {
+      "extensions": [
+        "editorconfig.editorconfig",
+        "fwcd.kotlin",
+        "ms-python.python",
+        "vscjava.vscode-gradle"
+      ]
+    }
+  }
+}

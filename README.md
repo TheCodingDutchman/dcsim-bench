@@ -38,6 +38,8 @@ The pages are the Markdown files in [`docs/`](docs/index.md).
 ## Quick start
 
 You need Linux, JDK 21, [uv](https://docs.astral.sh/uv/) and a checkout of OpenDC.
+The [devcontainer](https://thecodingdutchman.github.io/bench-opendc/setup/#use-the-devcontainer-instead)
+has all of them and publishes the SDK for you, so in it you can skip the first step.
 
 First publish the OpenDC SDK to your local Maven repository.
 In the OpenDC checkout, run:
