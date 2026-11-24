@@ -26,10 +26,14 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.0
       - name: Build the site
         run: uv run --frozen --only-group docs zensical build --clean --strict
+      # One artifact per attempt: a re-run that reused the name would find two and fail
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          name: github-pages-${{ github.run_attempt }}
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
