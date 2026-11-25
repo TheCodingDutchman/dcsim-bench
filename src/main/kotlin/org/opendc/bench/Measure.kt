@@ -37,66 +37,7 @@ import java.nio.file.Path
 
 private val logger = KotlinLogging.logger {}
 
-/** Every trace of a grid read, or the first one that could not be. */
-sealed interface Inventory {
-    data class Complete(val shapes: Map<String, TraceShape>) : Inventory
-
-    data class Broken(val trace: String, val reading: TraceReading) : Inventory
-}
-
-/** The shape of each trace: a stored one from its footers, a synthetic one from its properties, without generating it. */
-fun inventory(
-    workloads: List<PointWorkload>,
-    tracesRoot: Path,
-): Inventory {
-    val shapes = mutableMapOf<String, TraceShape>()
-    for (workload in workloads) {
-        val synthetic = workload.synthetic
-        if (synthetic != null) {
-            shapes[workload.name] = synthetic.shape
-            continue
-        }
-
-        when (val reading = inspectTrace(tracesRoot.resolve(workload.path))) {
-            is TraceReading.Readable -> shapes[workload.name] = reading.shape
-            is TraceReading.Missing, is TraceReading.Unreadable -> return Inventory.Broken(workload.name, reading)
-        }
-    }
-    return Inventory.Complete(shapes)
-}
-
-fun describe(broken: Inventory.Broken): String =
-    when (val reading = broken.reading) {
-        is TraceReading.Readable -> "trace '${broken.trace}' is readable"
-        is TraceReading.Missing -> "trace '${broken.trace}' has no ${reading.table} table"
-        is TraceReading.Unreadable -> "trace '${broken.trace}': the ${reading.table} table could not be read: ${reading.message}"
-    }
-
-/**
- * Which points to run, from where, into which directory, with which entrypoint.
- *
- * @property work Where a point runs while it is measured, and where its synthetic trace is generated:
- *   node-local storage on a cluster, so that its timings do not pay for a shared file system.
- * @property only When not empty, the point ids to run and nothing else.
- * @property maxPoints How many rows to write before stopping, so a run fits a job's time limit.
- */
-data class MeasureJob(
-    val grid: Grid,
-    val tracesRoot: Path,
-    val out: Path,
-    val settings: RunSettings,
-    val work: Path = out.resolve("work"),
-    val only: Set<String> = emptySet(),
-    val maxPoints: Int = Int.MAX_VALUE,
-    val runMain: String = RUN_MAIN,
-)
-
-/**
- * Runs every point and repeat of the grid that has no row yet, and writes the row and the series of
- * each run as soon as it ends. A synthetic trace is generated before the first of its points runs,
- * and removed when the next trace is due. Rebuilds the merged CSV however the campaign ends, and
- * returns how many rows it wrote.
- */
+/** Runs every point and repeat of the grid that has no row yet, and returns how many rows it wrote. */
 fun measure(job: MeasureJob): Int {
     val shapes =
         when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
@@ -148,5 +89,55 @@ fun measure(job: MeasureJob): Int {
     return written
 }
 
-/** Under a name of this process, so that two commands that share a work directory never remove each other's traces. */
+/**
+ * @property work Where points run and synthetic traces are generated.
+ *   On a cluster this is node-local storage, so that timings do not pay for a shared file system.
+ * @property only The point ids to run; when empty, every point runs.
+ * @property maxPoints How many rows to write before stopping, so that a campaign fits a job's time limit.
+ */
+data class MeasureJob(
+    val grid: Grid,
+    val tracesRoot: Path,
+    val out: Path,
+    val settings: RunSettings,
+    val work: Path = out.resolve("work"),
+    val only: Set<String> = emptySet(),
+    val maxPoints: Int = Int.MAX_VALUE,
+    val runMain: String = RUN_MAIN,
+)
+
+/** Named after this process, so that two commands sharing a work directory never remove each other's traces. */
 fun MeasureJob.generatedTraces(): GeneratedTraces = GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
+
+sealed interface Inventory {
+    data class Complete(val shapes: Map<String, TraceShape>) : Inventory
+
+    data class Broken(val trace: String, val reading: TraceReading) : Inventory
+}
+
+fun inventory(
+    workloads: List<PointWorkload>,
+    tracesRoot: Path,
+): Inventory {
+    val shapes = mutableMapOf<String, TraceShape>()
+    for (workload in workloads) {
+        val synthetic = workload.synthetic
+        if (synthetic != null) {
+            shapes[workload.name] = synthetic.shape
+            continue
+        }
+
+        when (val reading = inspectTrace(tracesRoot.resolve(workload.path))) {
+            is TraceReading.Readable -> shapes[workload.name] = reading.shape
+            is TraceReading.Missing, is TraceReading.Unreadable -> return Inventory.Broken(workload.name, reading)
+        }
+    }
+    return Inventory.Complete(shapes)
+}
+
+fun describe(broken: Inventory.Broken): String =
+    when (val reading = broken.reading) {
+        is TraceReading.Readable -> "trace '${broken.trace}' is readable"
+        is TraceReading.Missing -> "trace '${broken.trace}' has no ${reading.table} table"
+        is TraceReading.Unreadable -> "trace '${broken.trace}': the ${reading.table} table could not be read: ${reading.message}"
+    }

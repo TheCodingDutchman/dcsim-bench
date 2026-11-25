@@ -52,10 +52,6 @@ import org.opendc.sdk.model.workload.TraceWorkloadSpec
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * All the measured JVM tells the profiler is the code it exits with and the files beside its request,
- * so every way a run ends has to leave the ones the profiler reads.
- */
 class RunScenarioTest {
     @TempDir
     lateinit var dir: Path
@@ -93,7 +89,6 @@ class RunScenarioTest {
             id = 0
         }
 
-    /** A public trace on eight of the hosts a grid generates, where failures and checkpoints have work to act on. */
     private val failingTrace: ScenarioSpec =
         scenario {
             topology {
@@ -112,24 +107,6 @@ class RunScenarioTest {
             checkpointModel = CheckpointModelSpec(interval = 1.hours, duration = 5.minutes)
             id = 0
         }
-
-    private fun request(
-        scenario: ScenarioSpec,
-        inputs: Path = dir,
-    ): Path {
-        val file = dir.resolve(REQUEST_FILE)
-        Files.writeString(file, SdkJson.json.encodeToString(RunRequest.serializer(), RunRequest(scenario, inputs = inputs.toString())))
-        return file
-    }
-
-    private fun assertPeakReported() {
-        val report = dir.resolve(PEAK_MEMORY_FILE)
-        assertTrue(Files.exists(report), "the peak report is written however the run ends")
-        if (OS.LINUX.isCurrentOs) {
-            val peak = peakMemoryOf(Files.readString(report))
-            assertTrue(peak is PeakMemory.Measured, peak.toString())
-        }
-    }
 
     @Test
     fun `a valid run simulates once and leaves its seconds and its parquet`() {
@@ -194,5 +171,23 @@ class RunScenarioTest {
         assertEquals(ExitReason.OOM, exitReasonOf(3))
         assertEquals(ExitReason.UNKNOWN, exitReasonOf(1))
         assertEquals(ExitReason.UNKNOWN, exitReasonOf(137))
+    }
+
+    private fun request(
+        scenario: ScenarioSpec,
+        inputs: Path = dir,
+    ): Path {
+        val file = dir.resolve(REQUEST_FILE)
+        Files.writeString(file, SdkJson.json.encodeToString(RunRequest.serializer(), RunRequest(scenario, inputs = inputs.toString())))
+        return file
+    }
+
+    private fun assertPeakReported() {
+        val report = dir.resolve(PEAK_MEMORY_FILE)
+        assertTrue(Files.exists(report), "the peak report is written however the run ends")
+        if (OS.LINUX.isCurrentOs) {
+            val peak = peakMemoryOf(Files.readString(report))
+            assertTrue(peak is PeakMemory.Measured, peak.toString())
+        }
     }
 }

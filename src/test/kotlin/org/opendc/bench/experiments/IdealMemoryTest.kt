@@ -37,7 +37,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 
-/** A search has to close in on the smallest heap as far as asked, and its rise afterwards has to end. */
 class IdealMemoryTest {
     @TempDir
     lateinit var dir: Path
@@ -50,31 +49,11 @@ class IdealMemoryTest {
             maxHeapMb = listOf(4096),
         )
 
-    private fun job() =
-        MeasureJob(
-            grid = grid,
-            tracesRoot = Fixtures.TRACES,
-            out = dir.resolve("out"),
-            settings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
-            runMain = StubRun::class.java.name,
-        )
-
-    /** The heap of every run against how it ended. */
-    private fun runs(): List<Pair<Int, String>> {
-        val lines = Files.readAllLines(dir.resolve("out/measurements.csv"))
-        val header = lines.first().split(',')
-
-        return lines.drop(1).map { line ->
-            val cells = header.zip(line.split(',')).toMap()
-            cells.getValue("heap_mb").toInt() to cells.getValue("exit_reason")
-        }
-    }
-
     @Test
     fun `a search closes the bounds of the smallest heap to within its tolerance`() {
         searchIdealMemory(job(), increaseAfterFound = false, toleranceMb = 8)
 
-        val runs = runs()
+        val runs = heapAndExitReasonOfEachRun()
         val finished = runs.filter { it.second == "OK" }.minOf { it.first }
         val failed = runs.filter { it.second == "OOM" && it.first < finished }.maxOf { it.first }
 
@@ -85,5 +64,24 @@ class IdealMemoryTest {
     fun `the rise after a search takes steps of a twentieth of the minimum, and at least 1 MiB`() {
         assertEquals((105..155 step 5).toList(), heapsAfterSearch(100))
         assertEquals((11..16).toList(), heapsAfterSearch(10))
+    }
+
+    private fun job() =
+        MeasureJob(
+            grid = grid,
+            tracesRoot = Fixtures.TRACES,
+            out = dir.resolve("out"),
+            settings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
+            runMain = StubRun::class.java.name,
+        )
+
+    private fun heapAndExitReasonOfEachRun(): List<Pair<Int, String>> {
+        val lines = Files.readAllLines(dir.resolve("out/measurements.csv"))
+        val header = lines.first().split(',')
+
+        return lines.drop(1).map { line ->
+            val cells = header.zip(line.split(',')).toMap()
+            cells.getValue("heap_mb").toInt() to cells.getValue("exit_reason")
+        }
     }
 }

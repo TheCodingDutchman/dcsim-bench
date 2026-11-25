@@ -42,7 +42,6 @@ import org.opendc.sdk.runner.OpenDC
 import org.opendc.sdk.runner.provision.FileSystemResourceProvisioner
 import org.opendc.sdk.runner.telemetry.sink.InMemorySink
 
-/** A point is only measured correctly if the scenario its run simulates is the point, setting for setting. */
 class ScenariosTest {
     private val workload = PointWorkload(name = "surf", path = "traces/surf", efficient = false)
 
@@ -140,7 +139,6 @@ class ScenariosTest {
         assertEquals(3, tasksDropped(PointWorkload(name = "solvinity", path = "solvinity_small_efficient", efficient = true)))
     }
 
-    /** The tasks OpenDC terminated on 64 hosts, which without failures are the tasks that fit no host. */
     private fun tasksDropped(workload: PointWorkload): Int {
         val openDc =
             OpenDC

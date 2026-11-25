@@ -40,19 +40,19 @@ private const val EXPORT_COST_PER_HOST = 0.005
 private const val FAILURE_OVERHEAD = 0.25
 private const val CHECKPOINT_OVERHEAD = 0.15
 
-/** The export interval the per-host export term was set against, the SDK's default when the model shipped. */
+/** The SDK's default export interval when the model shipped. The export term is relative to it. */
 private const val DEFAULT_EXPORT_INTERVAL_MS = 300_000L
 
 private const val MILLION = 1_000_000.0
 private const val MS_PER_MINUTE = 60_000L
 
-/** What a run is expected to cost: the most heap it holds, and its seconds on a core of its own. */
+/** The expected cost of a run: its peak heap, and its seconds on a core of its own. */
 data class Prediction(
     val peakMemoryMb: Double,
     val cpuSeconds: Double,
 )
 
-/** The prediction of the estimator OpenDC's web service shipped, frozen as a baseline. */
+/** The estimator that OpenDC's web service shipped, frozen as a baseline. */
 fun shippedPrediction(
     point: GridPoint,
     shape: TraceShape,
@@ -77,7 +77,6 @@ fun shippedPrediction(
     return Prediction(peakMemoryMb = memory, cpuSeconds = seconds * exportMultiplier(point) * modelMultiplier(point))
 }
 
-/** How much writing the host table slows the run. Halving the export interval doubles the term. */
 private fun exportMultiplier(point: GridPoint): Double {
     if (OutputFileSpec.HOST !in point.tables.files) {
         return 1.0
@@ -87,7 +86,6 @@ private fun exportMultiplier(point: GridPoint): Double {
     return 1.0 + EXPORT_COST_PER_HOST * point.hosts * (DEFAULT_EXPORT_INTERVAL_MS.toDouble() / intervalMs)
 }
 
-/** What injecting failures and checkpointing add, each as a fraction of the run. */
 private fun modelMultiplier(point: GridPoint): Double {
     val failures = if (point.failureModel.spec == NoFailureSpec) 0.0 else FAILURE_OVERHEAD
     val checkpoints = if (point.checkpointModel.spec == null) 0.0 else CHECKPOINT_OVERHEAD

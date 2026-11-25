@@ -31,15 +31,11 @@ import org.opendc.bench.grid.PointWorkload
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** A node's disk holds one generated trace at a time, and nothing once the command ends. */
 class GeneratedTracesTest {
     @TempDir
     lateinit var dir: Path
 
     private val stored = PointWorkload(name = "surf", path = "traces/surf", efficient = false)
-
-    private fun member(trace: SyntheticTrace) =
-        PointWorkload(name = trace.name, path = trace.filesName, efficient = trace.efficient, synthetic = trace)
 
     private val small = SyntheticTrace(entry = "small", tasks = 4, fragments = 8)
 
@@ -86,4 +82,7 @@ class GeneratedTracesTest {
 
         assertFalse(Files.exists(root))
     }
+
+    private fun member(trace: SyntheticTrace) =
+        PointWorkload(name = trace.name, path = trace.filesName, efficient = trace.efficient, synthetic = trace)
 }

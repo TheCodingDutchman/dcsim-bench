@@ -34,10 +34,6 @@ import org.opendc.sdk.model.failure.PrefabFailureSpec
 import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.scheduler.SchedulerPrefabSpec
 
-/**
- * A grid is the product of its axes, so every combination has to be a point exactly once, and a
- * restart or a grown axis has to find the names it left behind.
- */
 class GridTest {
     private val surf = GridWorkload(name = "surf", path = "traces/surf")
     private val borg = GridWorkload(name = "borg", path = "traces/borg", hosts = listOf(1000, 4000, 16000))
@@ -77,8 +73,10 @@ class GridTest {
     fun `every combination is a point exactly once`() {
         val points = grid.points()
 
-        // Two host counts for surf and three for borg, eight axes of two values, and three heaps
-        assertEquals((2 + 3) * 256 * 3, points.size)
+        val workloadHostPairs = 2 + 3
+        val twoValuesOnEightAxes = 256
+        val heaps = 3
+        assertEquals(workloadHostPairs * twoValuesOnEightAxes * heaps, points.size)
         assertEquals(points.size, points.toSet().size)
     }
 
@@ -170,6 +168,14 @@ class GridTest {
 
         assertEquals("bitbrains-small-h16-mem-nofail-nockpt-i5m-all-s1.0-seed0-default-x4096m", default.points().single().id)
         assertEquals("borg-h16000-core-mem-g5k-hourly-i30m-none-s0.5-seed7-serial-x256m", grid.points().last().id)
+    }
+
+    @Test
+    fun `a scenario id is the id without the collector and the heap, which only shape the JVM`() {
+        val last = grid.points().last()
+
+        assertEquals("borg-h16000-core-mem-g5k-hourly-i30m-none-s0.5-seed7", last.scenarioId)
+        assertEquals(grid.points().size / 6, grid.points().map { it.scenarioId }.distinct().size)
     }
 
     @Test

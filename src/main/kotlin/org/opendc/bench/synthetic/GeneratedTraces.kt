@@ -31,12 +31,9 @@ private val logger = KotlinLogging.logger {}
 private const val NANOS_PER_SECOND = 1e9
 
 /**
- * Where the runs of a command find their traces. A stored trace is read where the traces are. A
- * synthetic trace is generated under [root] when a point first needs it, and stays there while the
- * next points use the same files. The points of one workload follow each other, so [root] holds
- * one trace at a time, and nothing once the command ends.
- *
- * @property stored The directory the paths of the stored traces are relative to.
+ * Where the runs of a command find their traces: stored traces under [stored], and a synthetic trace
+ * under [root], generated when a point first needs it. The points of one trace follow each other, so
+ * [root] holds one trace at a time, and nothing once the command ends.
  */
 class GeneratedTraces(
     private val root: Path,
@@ -44,7 +41,6 @@ class GeneratedTraces(
 ) : AutoCloseable {
     private var current: String? = null
 
-    /** The directory the path of [workload] is relative to, with its trace there. */
     fun rootFor(workload: PointWorkload): Path {
         val trace = workload.synthetic ?: return stored
 

@@ -55,10 +55,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 
-/**
- * One point is a real child JVM started the way a campaign starts it, so the run has to read
- * everything that JVM leaves behind, and still produce a row when it is killed.
- */
 class PointRunTest {
     @TempDir
     lateinit var dir: Path
@@ -80,23 +76,6 @@ class PointRunTest {
             maxHeapMb = 512,
             reference = true,
         )
-
-    private fun run(
-        settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
-        runMain: String = StubRun::class.java.name,
-        env: Map<String, String> = emptyMap(),
-        point: GridPoint = this.point,
-    ) = runPoint(
-        point = point,
-        repeat = 1,
-        shape = shape,
-        tracesRoot = Fixtures.TRACES,
-        workDir = dir.resolve("work"),
-        settings = settings,
-        log = dir.resolve("logs/run.log"),
-        runMain = runMain,
-        env = env,
-    )
 
     @Test
     fun `a clean run records wall, simulate seconds, the peak report and output bytes`() {
@@ -230,4 +209,21 @@ class PointRunTest {
             assertTrue(measurement.peak is PeakMemory.Measured, measurement.peak.toString())
         }
     }
+
+    private fun run(
+        settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
+        runMain: String = StubRun::class.java.name,
+        env: Map<String, String> = emptyMap(),
+        point: GridPoint = this.point,
+    ) = runPoint(
+        point = point,
+        repeat = 1,
+        shape = shape,
+        tracesRoot = Fixtures.TRACES,
+        workDir = dir.resolve("work"),
+        settings = settings,
+        log = dir.resolve("logs/run.log"),
+        runMain = runMain,
+        env = env,
+    )
 }

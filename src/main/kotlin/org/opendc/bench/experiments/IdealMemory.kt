@@ -42,32 +42,78 @@ import java.nio.file.Path
 
 private val logger = KotlinLogging.logger {}
 
-/** The coarsest tolerance of a search, which the plotting tool needs to find a search again. */
+/** The coarsest tolerance of a search. `RESOLUTION_MB` in `dcsim_bench_plots/search.py` must match it. */
 const val MAX_TOLERANCE_MB = 64
 
-/** The rise after a search goes this far above the minimum. */
 private const val RISE_LIMIT = 1.5
-
-/** The rise after a search takes steps of this fraction of the minimum. */
 private const val RISE_STEPS = 20
 
-/**
- * The heaps the rise after a search tries, from just above [minimumMb] to just past 1.5 times it,
- * in steps of a twentieth of it and at least 1 MiB.
- */
-fun heapsAfterSearch(minimumMb: Int): List<Int> {
-    val limit = (minimumMb * RISE_LIMIT).toInt()
-    val increment = maxOf(1, minimumMb / RISE_STEPS)
+/** Searches the smallest heap of every point from its shipped prediction, and returns how many rows it wrote. */
+fun searchIdealMemory(
+    job: MeasureJob,
+    increaseAfterFound: Boolean,
+    toleranceMb: Int = MAX_TOLERANCE_MB,
+): Int {
+    val shapes =
+        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
+            is Inventory.Complete -> inventory.shapes
+            is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
+        }
+    val done = OutputFiles.doneKeys(job.out)
+    var written = 0
 
-    return buildList {
-        var heap = minimumMb
-        do {
-            heap += increment
-            add(heap)
-        } while (heap <= limit)
+    val starts =
+        job.grid.points()
+            .filter { job.only.isEmpty() || it.id in job.only }
+            .map { it.copy(maxHeapMb = shippedPrediction(it, shapes.getValue(it.workload.name)).peakMemoryMb.toInt()) }
+            .distinct()
+
+    val traces = job.generatedTraces()
+    try {
+        for (point in starts) {
+            for (repeat in 1..job.grid.repeats) {
+                if (written >= job.maxPoints) {
+                    return written
+                }
+                if ("${point.id}#$repeat" in done) {
+                    continue
+                }
+
+                logger.info { "Running ${point.id} (repeat $repeat)" }
+                val measurements =
+                    runReqMemProbePoint(
+                        point = point,
+                        repeat = repeat,
+                        shape = shapes.getValue(point.workload.name),
+                        tracesRoot = traces.rootFor(point.workload),
+                        workDir = job.work.resolve(point.id),
+                        settings = job.settings,
+                        logsDir = job.out.resolve("logs"),
+                        increaseAfterFound = increaseAfterFound,
+                        toleranceMb = toleranceMb,
+                        runMain = job.runMain,
+                    )
+
+                for (measurement in measurements) {
+                    OutputFiles.writeRow(job.out, measurement)
+                    OutputFiles.writeSeries(job.out, measurement)
+                    written += 1
+                    logger.info { "${measurement.point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
+                }
+            }
+        }
+    } finally {
+        traces.close()
+        OutputFiles.mergeRows(job.out)
     }
+
+    return written
 }
 
+/**
+ * Bisects the smallest heap under which [point] finishes, starting at its [GridPoint.maxHeapMb] and never above twice it.
+ * `dcsim_bench_plots/search.py` replays this bisection from the runs, so keep the two in step.
+ */
 fun runReqMemProbePoint(
     point: GridPoint,
     repeat: Int,
@@ -164,66 +210,18 @@ fun runReqMemProbePoint(
 }
 
 /**
- * Searches the smallest heap of every point, starting at the shipped prediction and halving the
- * bounds until they are closer than [toleranceMb]. A search writes its runs when it ends.
+ * The heaps tried after a search has found [minimumMb]: from one step above it to the first step past 1.5 times it.
+ * A step is a twentieth of the minimum, and at least 1 MiB.
  */
-fun searchIdealMemory(
-    job: MeasureJob,
-    increaseAfterFound: Boolean,
-    toleranceMb: Int = MAX_TOLERANCE_MB,
-): Int {
-    val shapes =
-        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
-            is Inventory.Complete -> inventory.shapes
-            is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
-        }
-    val done = OutputFiles.doneKeys(job.out)
-    var written = 0
+fun heapsAfterSearch(minimumMb: Int): List<Int> {
+    val limit = (minimumMb * RISE_LIMIT).toInt()
+    val increment = maxOf(1, minimumMb / RISE_STEPS)
 
-    val starts =
-        job.grid.points()
-            .filter { job.only.isEmpty() || it.id in job.only }
-            .map { it.copy(maxHeapMb = shippedPrediction(it, shapes.getValue(it.workload.name)).peakMemoryMb.toInt()) }
-            .distinct()
-
-    val traces = job.generatedTraces()
-    try {
-        for (point in starts) {
-            for (repeat in 1..job.grid.repeats) {
-                if (written >= job.maxPoints) {
-                    return written
-                }
-                if ("${point.id}#$repeat" in done) {
-                    continue
-                }
-
-                logger.info { "Running ${point.id} (repeat $repeat)" }
-                val measurements =
-                    runReqMemProbePoint(
-                        point = point,
-                        repeat = repeat,
-                        shape = shapes.getValue(point.workload.name),
-                        tracesRoot = traces.rootFor(point.workload),
-                        workDir = job.work.resolve(point.id),
-                        settings = job.settings,
-                        logsDir = job.out.resolve("logs"),
-                        increaseAfterFound = increaseAfterFound,
-                        toleranceMb = toleranceMb,
-                        runMain = job.runMain,
-                    )
-
-                for (measurement in measurements) {
-                    OutputFiles.writeRow(job.out, measurement)
-                    OutputFiles.writeSeries(job.out, measurement)
-                    written += 1
-                    logger.info { "${measurement.point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
-                }
-            }
-        }
-    } finally {
-        traces.close()
-        OutputFiles.mergeRows(job.out)
+    return buildList {
+        var heap = minimumMb
+        do {
+            heap += increment
+            add(heap)
+        } while (heap <= limit)
     }
-
-    return written
 }

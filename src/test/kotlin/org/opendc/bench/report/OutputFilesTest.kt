@@ -55,7 +55,6 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 
-/** The output directory is what every figure reads and what a restart resumes from, so its shape and its gaps must be exact. */
 class OutputFilesTest {
     @TempDir
     lateinit var dir: Path
@@ -91,42 +90,6 @@ class OutputFilesTest {
                 rssPeakMb = 300.0,
             ),
         )
-
-    private fun recording(histogram: List<ClassBytes> = emptyList()) =
-        RecordingReading.Read(
-            RecordingSummary(
-                heapAfterGc = listOf(HeapSample(0.5, 80.0), HeapSample(1.5, 120.0)),
-                gcPauseSeconds = 0.2,
-                gcCount = 3,
-                componentShares = CodeComponent.entries.associateWith { 0.25 },
-                histogramAtPeak = histogram,
-            ),
-        )
-
-    private fun measurement(
-        memory: ProcessMemory = sampled,
-        peak: PeakMemory = PeakMemory.Measured(residentMb = 310.0, liveHeapMb = 130.0),
-        recording: RecordingReading = recording(),
-        repeat: Int = 1,
-        end: RunEnd = RunEnd.Finished(simulateSeconds = 9.5),
-        point: GridPoint = this.point,
-    ) = Measurement(
-        point = point,
-        repeat = repeat,
-        shape = TraceShape(tasks = 50, fragments = 1000, spanSeconds = 600.0),
-        activeProcessors = 2,
-        predicted = Prediction(peakMemoryMb = 200.0, cpuSeconds = 30.0),
-        exitCode = 0,
-        end = end,
-        wallSeconds = 12.5,
-        memory = memory,
-        peak = peak,
-        recording = recording,
-        outputBytes = 4096,
-    )
-
-    private fun cells(measurement: Measurement): Map<String, String> =
-        OutputFiles.HEADER.split(',').zip(OutputFiles.row(measurement).split(',')).toMap()
 
     @Test
     fun `the header is the one the plots read`() {
@@ -220,8 +183,8 @@ class OutputFilesTest {
         OutputFiles.writeRow(dir, measurement(repeat = 1))
         OutputFiles.writeRow(dir, measurement(repeat = 2))
 
-        // What a run killed while it wrote its row leaves behind
-        Files.writeString(dir.resolve("rows/${point.id}-3.csv.tmp"), "${point.id},3,surf")
+        val halfWrittenRow = dir.resolve("rows/${point.id}-3.csv.tmp")
+        Files.writeString(halfWrittenRow, "${point.id},3,surf")
 
         assertEquals(setOf("${point.id}#1", "${point.id}#2"), OutputFiles.doneKeys(dir))
         assertEquals(emptySet<String>(), OutputFiles.doneKeys(dir.resolve("absent")))
@@ -264,4 +227,40 @@ class OutputFilesTest {
 
         assertFalse(dir.resolve("histogram/${point.id}-1.csv").exists())
     }
+
+    private fun recording(histogram: List<ClassBytes> = emptyList()) =
+        RecordingReading.Read(
+            RecordingSummary(
+                heapAfterGc = listOf(HeapSample(0.5, 80.0), HeapSample(1.5, 120.0)),
+                gcPauseSeconds = 0.2,
+                gcCount = 3,
+                componentShares = CodeComponent.entries.associateWith { 0.25 },
+                histogramAtPeak = histogram,
+            ),
+        )
+
+    private fun measurement(
+        memory: ProcessMemory = sampled,
+        peak: PeakMemory = PeakMemory.Measured(residentMb = 310.0, liveHeapMb = 130.0),
+        recording: RecordingReading = recording(),
+        repeat: Int = 1,
+        end: RunEnd = RunEnd.Finished(simulateSeconds = 9.5),
+        point: GridPoint = this.point,
+    ) = Measurement(
+        point = point,
+        repeat = repeat,
+        shape = TraceShape(tasks = 50, fragments = 1000, spanSeconds = 600.0),
+        activeProcessors = 2,
+        predicted = Prediction(peakMemoryMb = 200.0, cpuSeconds = 30.0),
+        exitCode = 0,
+        end = end,
+        wallSeconds = 12.5,
+        memory = memory,
+        peak = peak,
+        recording = recording,
+        outputBytes = 4096,
+    )
+
+    private fun cells(measurement: Measurement): Map<String, String> =
+        OutputFiles.HEADER.split(',').zip(OutputFiles.row(measurement).split(',')).toMap()
 }

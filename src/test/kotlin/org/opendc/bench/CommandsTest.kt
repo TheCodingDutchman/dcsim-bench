@@ -36,11 +36,7 @@ import org.opendc.bench.grid.TableSet
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * The plan is read by a person before a campaign and by the DAS-5 job script during one, so its
- * lines keep their shape. A grid or a point name that cannot run says why in words, for `plan` and
- * for `measure`, instead of a stack trace.
- */
+/** The plan is read by a person before a campaign and by the DAS-5 job script during one, so its lines keep their shape. */
 class CommandsTest {
     @TempDir
     lateinit var dir: Path
@@ -58,23 +54,6 @@ class CommandsTest {
         )
 
     private val unusable = grid.copy(tables = emptyList(), maxHeapMb = listOf(0))
-
-    private fun file(grid: Grid): String = file(Json.encodeToString(Grid.serializer(), grid))
-
-    private fun file(text: String): String = Files.writeString(dir.resolve("grid.json"), text).toString()
-
-    private fun plan(
-        gridFile: String,
-        traces: Path = Fixtures.TRACES,
-    ): CliktCommandTestResult = PlanCommand().test("--grid", gridFile, "--traces", traces.toString())
-
-    private fun measure(
-        gridFile: String,
-        vararg more: String,
-    ): CliktCommandTestResult =
-        MeasureCommand().test("--grid", gridFile, "--traces", Fixtures.TRACES.toString(), "--out", dir.resolve("out").toString(), *more)
-
-    private fun assertNothingMeasured() = assertFalse(Files.exists(dir.resolve("out")), "nothing may run")
 
     @Test
     fun `the lines the job script picks a point from are the points, in the order of the grid`() {
@@ -165,4 +144,21 @@ class CommandsTest {
         assertFalse(known in result.stderr, result.stderr)
         assertNothingMeasured()
     }
+
+    private fun file(grid: Grid): String = file(Json.encodeToString(Grid.serializer(), grid))
+
+    private fun file(text: String): String = Files.writeString(dir.resolve("grid.json"), text).toString()
+
+    private fun plan(
+        gridFile: String,
+        traces: Path = Fixtures.TRACES,
+    ): CliktCommandTestResult = PlanCommand().test("--grid", gridFile, "--traces", traces.toString())
+
+    private fun measure(
+        gridFile: String,
+        vararg more: String,
+    ): CliktCommandTestResult =
+        MeasureCommand().test("--grid", gridFile, "--traces", Fixtures.TRACES.toString(), "--out", dir.resolve("out").toString(), *more)
+
+    private fun assertNothingMeasured() = assertFalse(Files.exists(dir.resolve("out")), "nothing may run")
 }

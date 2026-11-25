@@ -27,20 +27,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.opendc.bench.trace.TraceShape
 
-/**
- * A synthetic trace is found again by its name alone, so the name has to say everything that sets
- * its contents, and the contents have to follow from the properties the way the guide says.
- */
 class SyntheticTraceTest {
     private val hour = 3_600_000L
-
-    private fun assertProblem(
-        sweep: SyntheticSweep,
-        vararg parts: String,
-    ) {
-        val problems = sweep.problems()
-        assertTrue(problems.any { problem -> parts.all { it in problem } }, "no problem names ${parts.toList()}: $problems")
-    }
 
     @Test
     fun `a sweep stands for one trace per combination, the first property slowest`() {
@@ -178,5 +166,13 @@ class SyntheticTraceTest {
     fun `every task has a fragment, and every fragment lasts a millisecond`() {
         assertProblem(SyntheticSweep(tasks = listOf(10, 100), fragments = listOf(50)), "fragments", "50", "100 tasks")
         assertProblem(SyntheticSweep(tasks = listOf(1), fragmentsPerTask = listOf(70_000), taskMinutes = listOf(1)), "70000", "1 minute")
+    }
+
+    private fun assertProblem(
+        sweep: SyntheticSweep,
+        vararg parts: String,
+    ) {
+        val problems = sweep.problems()
+        assertTrue(problems.any { problem -> parts.all { it in problem } }, "no problem names ${parts.toList()}: $problems")
     }
 }

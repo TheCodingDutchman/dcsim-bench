@@ -33,11 +33,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 
-/**
- * The recording is the only view of the heap between collections and of where Java time goes, so
- * the reader has to find those events, survive a JVM that was killed mid-chunk, and attribute a
- * stack to the right part of the simulator.
- */
 class FlightRecordingTest {
     @TempDir
     lateinit var dir: Path

@@ -41,6 +41,12 @@ import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import org.opendc.bench.experiments.MAX_TOLERANCE_MB
+import org.opendc.bench.experiments.dispatch.ApiFailure
+import org.opendc.bench.experiments.dispatch.Credentials
+import org.opendc.bench.experiments.dispatch.DispatchJob
+import org.opendc.bench.experiments.dispatch.OpendcApi
+import org.opendc.bench.experiments.dispatch.PlannedExperiment
+import org.opendc.bench.experiments.dispatch.dispatch
 import org.opendc.bench.experiments.searchIdealMemory
 import org.opendc.bench.grid.Grid
 import org.opendc.bench.grid.GridReading
@@ -54,6 +60,7 @@ import org.opendc.bench.synthetic.writeTrace
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 
@@ -67,6 +74,7 @@ fun main(args: Array<String>) =
         RecordingsCommand(),
         ExperimentsCommand().subcommands(
             FindMinMemoryCommand(),
+            DispatchCommand(),
         ),
     ).main(args)
 
@@ -157,7 +165,6 @@ class GenerateCommand : CliktCommand(name = "generate") {
             throw CliktError("--only names ${unknown.size} trace(s) the grid does not generate: ${unknown.joinToString()}")
         }
 
-        // The two loaders of a trace read the same files
         val chosen = traces.filter { only.isEmpty() || it.name in only }.distinctBy { it.filesName }
         for (trace in chosen) {
             writeTrace(trace, out.resolve(trace.filesName))
@@ -218,6 +225,67 @@ class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
     }
 }
 
+class DispatchCommand : CliktCommand(name = "dispatch") {
+    private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
+    private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
+    private val apiUrl by option("--api-url", help = "the address of the OpenDC server").required()
+    private val token by option(
+        "--token",
+        envvar = "OPENDC_TOKEN",
+        help = "a personal access token; a server that signs nobody in needs none",
+    )
+    private val project by option(
+        "--project",
+        help = "the project to run in; one that holds some of the experiments resumes them",
+    ).required()
+    private val out by option("--out").path(canBeFile = false).required()
+    private val work by option("--work", help = "where synthetic traces are generated before they are uploaded").path(canBeFile = false)
+        .defaultLazy { out.resolve("work") }
+    private val pollSeconds by option("--poll-seconds", help = "how often to ask the server how the experiments stand").int()
+        .restrictTo(1..MAX_POLL_SECONDS).default(DEFAULT_POLL_SECONDS)
+    private val maxExperiments by option("--max-experiments").int().restrictTo(min = 1).default(Int.MAX_VALUE)
+    private val dryRun by option("--dry-run", help = "list the experiments and send nothing").flag()
+
+    override fun help(context: Context): String =
+        "Run every point of a grid on an OpenDC server, and record how the server estimated, packed and retried each run."
+
+    override fun run() {
+        val grid = usableGrid(gridFile)
+        requireReadable(grid.pointWorkloads(), traces)
+
+        val experiments = plainly { PlannedExperiment.plan(grid) }.take(maxExperiments)
+        if (dryRun) {
+            for (experiment in experiments) {
+                echo("${experiment.name}: ${experiment.points.size} runs of ${experiment.traces.size} trace(s)")
+            }
+            echo("${experiments.size} experiment(s) with ${experiments.sumOf { it.points.size }} runs")
+            return
+        }
+
+        val api = OpendcApi(apiUrl, token?.let { Credentials.Bearer(it) } ?: Credentials.Anonymous)
+        val job = DispatchJob(experiments, api, project, traces, out, work, Duration.ofSeconds(pollSeconds.toLong()))
+
+        val records = plainly { dispatch(job) }
+        records.summary().forEach(::echo)
+    }
+
+    private fun <T> plainly(block: () -> T): T =
+        try {
+            block()
+        } catch (e: IllegalArgumentException) {
+            throw CliktError(e.message)
+        } catch (e: ApiFailure) {
+            throw CliktError("The server refused a request: ${e.message}")
+        } catch (e: IOException) {
+            throw CliktError("The server at $apiUrl could not be reached: ${e.message}")
+        }
+
+    private companion object {
+        const val DEFAULT_POLL_SECONDS = 5
+        const val MAX_POLL_SECONDS = 3600
+    }
+}
+
 private class MeasureOptions : OptionGroup() {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val out by option("--out").path(canBeFile = false).required()
@@ -237,8 +305,7 @@ private class MeasureOptions : OptionGroup() {
             throw CliktError("--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}")
         }
 
-        // Ends the command with a plain message when a trace cannot be read; measure() would throw
-        shapesOf(grid.pointWorkloads(), traces)
+        requireReadable(grid.pointWorkloads(), traces)
 
         return MeasureJob(
             grid = grid,
@@ -257,7 +324,6 @@ private class MeasureOptions : OptionGroup() {
     }
 }
 
-/** The grid in [file], or the end of the command with every problem of the file on a line of its own. */
 private fun usableGrid(file: Path): Grid =
     when (val reading = readGrid(file)) {
         is GridReading.Read -> reading.grid
@@ -265,7 +331,6 @@ private fun usableGrid(file: Path): Grid =
             throw CliktError("$file is not a grid that can be measured:\n" + reading.problems.joinToString("\n") { "  $it" })
     }
 
-/** How the points come about: the workload-host pairs, times each other axis that has more than one value. */
 private fun Grid.product(): String {
     val pairs = workloadHostPairs()
     val others = axisSizes().filterValues { it > 1 }.entries.joinToString("") { (key, size) -> " x $size $key" }
@@ -282,6 +347,13 @@ private fun shapesOf(
         is Inventory.Broken -> throw CliktError(describe(inventory))
     }
 
+private fun requireReadable(
+    workloads: List<PointWorkload>,
+    root: Path,
+) {
+    shapesOf(workloads, root)
+}
+
 private fun TraceShape.describe(): String = "$tasks tasks, $fragments fragments, ${spanSeconds.format()} s of simulated time"
 
 private val WORKLOAD_COLUMNS =
@@ -290,7 +362,6 @@ private val WORKLOAD_COLUMNS =
         "cores", "steady", "staggered", "gpu",
     )
 
-/** What the shape says of any trace, and the properties a synthetic one has; a stored trace leaves those cells empty. */
 private fun workloadRow(
     workload: PointWorkload,
     shape: TraceShape,

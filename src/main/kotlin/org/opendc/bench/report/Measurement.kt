@@ -30,40 +30,6 @@ import org.opendc.bench.run.ExitReason
 import org.opendc.bench.run.PeakMemory
 import org.opendc.bench.trace.TraceShape
 
-/** Whether the run's `/proc` could be read while it ran, which it can on Linux only. */
-sealed interface ProcessMemory {
-    data class Sampled(val summary: ProcSummary) : ProcessMemory
-
-    data object Unsampled : ProcessMemory
-}
-
-/** How a run ended, as the profiler tells it. */
-sealed interface RunEnd {
-    /** Exited cleanly once `simulate()` had returned, which took [simulateSeconds]. */
-    data class Finished(val simulateSeconds: Double) : RunEnd
-
-    /** Killed by the profiler at the point's timeout. */
-    data object TimedOut : RunEnd
-
-    /** Exited by itself for [reason]; a clean exit that left no simulated seconds is [ExitReason.UNKNOWN]. */
-    data class Exited(val reason: ExitReason) : RunEnd
-
-    /** The `exit_reason` cell. */
-    val label: String
-        get() =
-            when (this) {
-                is Finished -> "OK"
-                TimedOut -> "TIMEOUT"
-                is Exited -> reason.name
-            }
-}
-
-/**
- * Everything one run of one point yielded, as measured from outside its JVM.
- *
- * @property predicted What the shipped model predicts for this point.
- * @property peak What the run itself reported as it exited.
- */
 data class Measurement(
     val point: GridPoint,
     val repeat: Int,
@@ -78,9 +44,30 @@ data class Measurement(
     val recording: RecordingReading,
     val outputBytes: Long,
 ) {
-    /** What a restart checks against to skip this run. */
     val key: String get() = "${point.id}#$repeat"
 
-    /** The file stem of this run's per-point files. */
     val stem: String get() = "${point.id}-$repeat"
+}
+
+/** A clean exit is [Finished] only if `simulate()` returned. Otherwise it is [ExitReason.UNKNOWN]. */
+sealed interface RunEnd {
+    data class Finished(val simulateSeconds: Double) : RunEnd
+
+    data object TimedOut : RunEnd
+
+    data class Exited(val reason: ExitReason) : RunEnd
+
+    val label: String
+        get() =
+            when (this) {
+                is Finished -> "OK"
+                TimedOut -> "TIMEOUT"
+                is Exited -> reason.name
+            }
+}
+
+sealed interface ProcessMemory {
+    data class Sampled(val summary: ProcSummary) : ProcessMemory
+
+    data object Unsampled : ProcessMemory
 }

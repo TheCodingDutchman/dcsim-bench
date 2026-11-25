@@ -13,6 +13,7 @@ nav = [
     { "Set up" = "setup.md" },
     { "Run locally" = "run-locally.md" },
     { "Run on DAS-5" = "das5.md" },
+    { "Run on an OpenDC server" = "dispatch.md" },
   ] },
   { "Reference" = [
     { "Grid file" = "reference/grid.md" },

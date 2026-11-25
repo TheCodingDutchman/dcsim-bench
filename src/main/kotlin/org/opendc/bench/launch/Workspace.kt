@@ -36,10 +36,6 @@ const val RECORDING_FILE = "recording.jfr"
 const val RECORDING_REPOSITORY_DIR = "jfr"
 const val RUN_LOG_FILE = "run.log"
 
-/**
- * One point's directory: the request, what the run leaves beside it, where the recording and its
- * chunk repository land, and the log the run's output streams into while it runs.
- */
 data class Workspace(
     val dir: Path,
     val request: Path,
@@ -51,10 +47,6 @@ data class Workspace(
     val log: Path,
 )
 
-/**
- * Writes the request for [scenario] into [dir], its trace resolving under [tracesRoot], with every path
- * absolute since the run starts in [dir]. What a killed attempt left there is removed first.
- */
 fun prepareWorkspace(
     scenario: ScenarioSpec,
     tracesRoot: Path,

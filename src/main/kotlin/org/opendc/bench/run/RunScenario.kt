@@ -45,10 +45,6 @@ private val WHITESPACE = Regex("\\s+")
 
 fun main(args: Array<String>): Unit = exitProcess(runScenario(Path.of(args.single())))
 
-/**
- * Simulates the [RunRequest] in [file] once, on one fork-join worker, and returns the code to exit
- * with. Its results land beside [file]. The peak report is written last, however the run ended.
- */
 fun runScenario(file: Path): Int {
     val code = simulate(file)
     writePeakMemory(file.resolveSibling(PEAK_MEMORY_FILE))
@@ -102,7 +98,6 @@ private fun writePeakMemory(file: Path) {
     }
 }
 
-/** The resident high-water mark from the kernel, beside the most heap the simulation's objects held. */
 private fun peakMemory(): PeakMemory {
     val status = Path.of("/proc/self/status")
     if (!status.exists()) {

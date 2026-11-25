@@ -36,14 +36,12 @@ private const val TASK_DURATION = "duration"
 
 private const val MILLIS_PER_SECOND = 1000.0
 
-/** What a trace asks of a run: its rows, and the simulated time it spans. */
 data class TraceShape(
     val tasks: Long,
     val fragments: Long,
     val spanSeconds: Double,
 )
 
-/** What inspecting a trace directory found. */
 sealed interface TraceReading {
     data class Readable(val shape: TraceShape) : TraceReading
 
@@ -52,10 +50,7 @@ sealed interface TraceReading {
     data class Unreadable(val table: String, val message: String) : TraceReading
 }
 
-/**
- * Reads the two tables' footers: row counts for both, and for the tasks table the span from its
- * column statistics, as the last submission plus the longest duration, less the first submission.
- */
+/** Reads only the footers of the two tables: their row counts, and the span from the column statistics of the tasks. */
 fun inspectTrace(dir: Path): TraceReading {
     for (table in listOf(TABLE_TASKS, TABLE_FRAGMENTS)) {
         if (!Files.exists(tableFile(dir, table))) {
@@ -77,12 +72,6 @@ fun inspectTrace(dir: Path): TraceReading {
     return TraceReading.Readable(TraceShape(tasks.rows, fragments.rows, tasks.spanSeconds))
 }
 
-private sealed interface Footer {
-    data class Read(val rows: Long, val spanSeconds: Double) : Footer
-
-    data class Failed(val table: String, val message: String) : Footer
-}
-
 private fun tableFile(
     dir: Path,
     table: String,
@@ -101,7 +90,12 @@ private fun readFooter(
         Footer.Failed(table, e.message ?: e.javaClass.simpleName)
     }
 
-/** Zero when the footer carries no statistics for the two columns, as for a fragments table. */
+private sealed interface Footer {
+    data class Read(val rows: Long, val spanSeconds: Double) : Footer
+
+    data class Failed(val table: String, val message: String) : Footer
+}
+
 private fun spanSeconds(columns: List<ColumnChunkMetaData>): Double {
     val submissions = columns.filter { it.path.toDotString() == TASK_SUBMISSION_TIME && it.hasValues() }
     val durations = columns.filter { it.path.toDotString() == TASK_DURATION && it.hasValues() }

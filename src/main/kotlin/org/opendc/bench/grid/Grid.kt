@@ -33,18 +33,13 @@ import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.telemetry.OutputFileSpec
 
 /**
- * What to measure: eleven axes, each a list of values, and one point for every combination of them.
+ * What to measure: eleven axes, each a list of values, and one point for every combination.
+ * The first value of every axis but the heap marks the reference slice, see [GridPoint.reference].
  *
- * A workload runs on its own host counts when it has them, and on [hosts] otherwise. No host count
- * is too small for a workload: too few hosts simulate an under-provisioned data center, and what
- * that costs is worth measuring. A synthetic workload stands for one trace per combination of its
- * properties, and each of these traces is a workload of its own.
+ * No host count is too small for a workload: too few hosts simulate an under-provisioned data center.
  *
- * The first value of an axis is its reference value, see [GridPoint.reference].
- *
- * @property seeds Each value is the seed a run's scenario starts from. Only the failure model draws from it.
- * @property maxHeapMb Each value is the `-Xmx` of a run, in MiB.
- * @property pointTimeoutMinutes How long one run may take before it is killed and recorded as such.
+ * @property seeds Only the failure model draws from the seed.
+ * @property maxHeapMb The `-Xmx` of a run, in MiB.
  */
 @Serializable
 data class Grid(
@@ -62,35 +57,7 @@ data class Grid(
     val pointTimeoutMinutes: Int = 30,
     val repeats: Int = 1,
 ) {
-    fun hostsOf(workload: GridWorkload): List<Int> = workload.hosts ?: hosts
-
-    /** Every trace the points simulate, in the order of the points. */
-    fun pointWorkloads(): List<PointWorkload> = workloads.flatMap { it.traces() }
-
-    /** How many pairs of a trace and one of its host counts there are. Each meets every combination of the other nine axes. */
-    fun workloadHostPairs(): Long = workloads.sumOf { it.traceCount() * hostsOf(it).size }
-
-    /** How many values each of the other nine axes has, under its key in the grid file. The slowest axis comes first. */
-    fun axisSizes(): Map<String, Int> =
-        mapOf(
-            "allocationPolicies" to allocationPolicies.size,
-            "failureModels" to failureModels.size,
-            "checkpointModels" to checkpointModels.size,
-            "exportIntervalMinutes" to exportIntervalMinutes.size,
-            "tables" to tables.size,
-            "sampleFractions" to sampleFractions.size,
-            "seeds" to seeds.size,
-            "collectors" to collectors.size,
-            "maxHeapMb" to maxHeapMb.size,
-        )
-
-    /** How many points [points] returns, without building them. */
-    fun pointCount(): Long = axisSizes().values.fold(workloadHostPairs()) { count, size -> count * size }
-
-    /**
-     * Every point: each trace on each of its host counts, with every combination of the other nine
-     * axes. The trace varies slowest and the heap fastest. An empty axis leaves no points.
-     */
+    /** The trace varies slowest and the heap fastest. */
     fun points(): List<GridPoint> {
         val combinations = axisSizes().values.fold(1) { count, size -> count * size }
 
@@ -99,24 +66,21 @@ data class Grid(
 
             workload.traces().flatMap { trace ->
                 hosts.flatMap { count ->
-                    (0 until combinations).map { index -> point(trace, count, count == hosts.first(), index) }
+                    (0 until combinations).map { combination -> point(trace, count, count == hosts.first(), combination) }
                 }
             }
         }
     }
 
-    /** Reads [index] as a number with one digit per axis, the way the SDK expands an experiment into scenarios. */
     private fun point(
         workload: PointWorkload,
         hosts: Int,
         firstHosts: Boolean,
-        index: Int,
+        combination: Int,
     ): GridPoint {
-        var rem = index
+        var rem = combination
         val heap = maxHeapMb[rem % maxHeapMb.size].also { rem /= maxHeapMb.size }
-
-        // What is left counts through every axis but the heap, so it is zero on their first values
-        val reference = rem == 0 && firstHosts
+        val otherAxesAtFirstValue = rem == 0
 
         val collector = collectors[rem % collectors.size].also { rem /= collectors.size }
         val seed = seeds[rem % seeds.size].also { rem /= seeds.size }
@@ -139,19 +103,39 @@ data class Grid(
             seed = seed,
             collector = collector,
             maxHeapMb = heap,
-            reference = reference,
+            reference = otherAxesAtFirstValue && firstHosts,
         )
     }
+
+    fun pointCount(): Long = axisSizes().values.fold(workloadHostPairs()) { count, size -> count * size }
+
+    fun workloadHostPairs(): Long = workloads.sumOf { it.traceCount() * hostsOf(it).size }
+
+    /** The sizes of the nine axes other than the workload and the hosts, slowest first, under their keys in the grid file. */
+    fun axisSizes(): Map<String, Int> =
+        mapOf(
+            "allocationPolicies" to allocationPolicies.size,
+            "failureModels" to failureModels.size,
+            "checkpointModels" to checkpointModels.size,
+            "exportIntervalMinutes" to exportIntervalMinutes.size,
+            "tables" to tables.size,
+            "sampleFractions" to sampleFractions.size,
+            "seeds" to seeds.size,
+            "collectors" to collectors.size,
+            "maxHeapMb" to maxHeapMb.size,
+        )
+
+    fun pointWorkloads(): List<PointWorkload> = workloads.flatMap { it.traces() }
+
+    fun hostsOf(workload: GridWorkload): List<Int> = workload.hosts ?: hosts
 }
 
 /**
- * An entry of the workloads: a stored trace, or the properties of synthetic traces to generate.
+ * A stored trace, or the properties of synthetic traces to generate.
  *
- * @property path A directory holding `tasks.parquet` and `fragments.parquet`, relative to the traces
- *   root. Parsed as a URI, so it must not contain spaces, `%` or a drive letter.
- * @property efficient Whether to load the stored trace through the efficient loader, which needs `num_fragments`.
- * @property hosts The host counts this workload runs on in place of the grid's.
- * @property synthetic In place of a [path], the traces to generate. Their loaders are among these properties.
+ * @property path A directory with `tasks.parquet` and `fragments.parquet`, relative to the traces root.
+ *   It is parsed as a URI, so it must not hold spaces, `%` or a drive letter.
+ * @property efficient Whether the efficient loader reads the trace. That loader needs a `num_fragments` column.
  */
 @Serializable
 data class GridWorkload(
@@ -161,32 +145,13 @@ data class GridWorkload(
     val hosts: List<Int>? = null,
     val synthetic: SyntheticSweep? = null,
 ) {
-    /** The trace of a stored entry, or one trace for each combination of the synthetic properties. */
     fun traces(): List<PointWorkload> =
         synthetic?.traces(name)?.map { PointWorkload(name = it.name, path = it.filesName, efficient = it.efficient, synthetic = it) }
             ?: listOf(PointWorkload(name = name, path = path.orEmpty(), efficient = efficient))
 
-    /** How many traces [traces] returns, without building them. */
     fun traceCount(): Long = synthetic?.count() ?: 1L
 }
 
-/**
- * The trace one point simulates. Its [name] stands for the trace in point names and results.
- *
- * @property path Relative to the traces root of the run: the stored traces, or where [synthetic] is generated.
- * @property synthetic The generated trace, or null for a stored one.
- */
-data class PointWorkload(
-    val name: String,
-    val path: String,
-    val efficient: Boolean,
-    val synthetic: SyntheticTrace? = null,
-)
-
-/**
- * An allocation policy under the name that stands for it in point names and rows. The spec is
- * written as an OpenDC experiment file writes it, as is that of a failure or a checkpoint model.
- */
 @Serializable
 data class GridPolicy(
     val name: String,
@@ -199,14 +164,12 @@ data class GridFailure(
     val spec: FailureModelSpec,
 )
 
-/** Without a [spec], the point runs without checkpointing. */
 @Serializable
 data class GridCheckpoint(
     val name: String,
     val spec: CheckpointModelSpec? = null,
 )
 
-/** Which tables a point exports. */
 @Serializable
 enum class TableSet(val files: List<OutputFileSpec>) {
     ALL(OutputFileSpec.entries),
@@ -214,7 +177,6 @@ enum class TableSet(val files: List<OutputFileSpec>) {
     NONE(emptyList()),
 }
 
-/** The garbage collector a point runs under; [DEFAULT] adds no flag and lets the JVM's ergonomics choose. */
 @Serializable
 enum class Collector(val flag: String) {
     DEFAULT(""),
@@ -224,12 +186,9 @@ enum class Collector(val flag: String) {
 }
 
 /**
- * One value of every axis; a run measures it once.
- *
- * @property reference Whether every axis but the workload and the heap is at its first value, with
- *   the host count the first of its workload. The heap is left out so that a larger heap added
- *   later leaves no stale flag: the reference point of a workload is its flagged point with the
- *   largest heap.
+ * @property reference Whether every axis but the workload and the heap is at its first value, and the
+ *   host count is the first of its workload. Leaving out the heap means a larger heap added later
+ *   leaves no stale flag: the reference point of a workload is its flagged point with the largest heap.
  */
 data class GridPoint(
     val workload: PointWorkload,
@@ -246,14 +205,20 @@ data class GridPoint(
     val reference: Boolean,
 ) {
     /**
-     * Names the eleven values and nothing else, so a value added to an axis keeps every name there
-     * was. Safe as a file name and a CSV cell, since a grid that is read has its names checked.
+     * Names the eleven values and nothing else, so a value added to an axis keeps every existing name.
+     * It is safe as a file name and a CSV cell, since reading a grid checks its names.
      */
     val id: String
         get() = parts.joinToString("-")
 
-    /** What [id] joins. Points that differ in a name or a value differ in a part, where their ids can come out alike. */
     val parts: List<String>
+        get() = scenarioParts + listOf(collector.name.lowercase(), "x${maxHeapMb}m")
+
+    /** [id] without the collector and the heap, which shape only the JVM and not the simulation. */
+    val scenarioId: String
+        get() = scenarioParts.joinToString("-")
+
+    private val scenarioParts: List<String>
         get() =
             listOf(
                 workload.name,
@@ -265,7 +230,17 @@ data class GridPoint(
                 tables.name.lowercase(),
                 "s$sampleFraction",
                 "seed$seed",
-                collector.name.lowercase(),
-                "x${maxHeapMb}m",
             )
 }
+
+/**
+ * The trace one point simulates.
+ *
+ * @property path Relative to the traces root of the run: the stored traces, or where [synthetic] is generated.
+ */
+data class PointWorkload(
+    val name: String,
+    val path: String,
+    val efficient: Boolean,
+    val synthetic: SyntheticTrace? = null,
+)

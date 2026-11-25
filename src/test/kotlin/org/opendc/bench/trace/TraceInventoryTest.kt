@@ -30,12 +30,9 @@ import org.opendc.bench.Fixtures
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** The features of a point come from footers alone, and a broken trace has to say which table broke. */
 class TraceInventoryTest {
     @TempDir
     lateinit var dir: Path
-
-    private fun readable(): TraceShape = (inspectTrace(Fixtures.BITBRAINS_SMALL) as TraceReading.Readable).shape
 
     @Test
     fun `counts the rows of both tables`() {
@@ -67,4 +64,6 @@ class TraceInventoryTest {
         assertTrue(reading is TraceReading.Unreadable, "$reading")
         assertEquals("tasks", (reading as TraceReading.Unreadable).table)
     }
+
+    private fun readable(): TraceShape = (inspectTrace(Fixtures.BITBRAINS_SMALL) as TraceReading.Readable).shape
 }

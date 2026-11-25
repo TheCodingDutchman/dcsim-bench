@@ -25,6 +25,7 @@ package org.opendc.bench.grid
 import org.opendc.sdk.model.dsl.ghz
 import org.opendc.sdk.model.dsl.gib
 import org.opendc.sdk.model.dsl.minutes
+import org.opendc.sdk.model.resource.ResourceReference
 import org.opendc.sdk.model.resource.UriReference
 import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.telemetry.ExportSpec
@@ -38,23 +39,19 @@ import org.opendc.sdk.model.workload.EfficientTraceWorkloadSpec
 import org.opendc.sdk.model.workload.TraceWorkloadSpec
 import org.opendc.sdk.model.workload.WorkloadSpec
 
-/** The cores of every simulated host. */
 const val HOST_CORES = 16
 
-/** The speed of every core of a simulated host. */
 const val HOST_CORE_GHZ = 2
 
 private const val HOST_MEMORY_GIB = 128
 
-/**
- * The scenario a point runs: one cluster of identical hosts, the point's trace, loader, sampling
- * and export settings, its allocation policy, failure model and checkpoint model, and nothing else
- * that could move the cost. It runs once, from the point's seed, as scenario zero.
- */
-fun GridPoint.scenario(): ScenarioSpec =
+/** Leaves the trace's path relative, for the run to resolve under its traces root. */
+fun GridPoint.scenario(): ScenarioSpec = scenario(UriReference(workload.path))
+
+fun GridPoint.scenario(source: ResourceReference): ScenarioSpec =
     ScenarioSpec(
         topology = topology(hosts),
-        workload = workload(),
+        workload = workload(source),
         allocationPolicy = allocationPolicy.spec,
         exportModel =
             ExportSpec(
@@ -68,15 +65,12 @@ fun GridPoint.scenario(): ScenarioSpec =
         id = 0,
     )
 
-/** The trace's path is resolved under the traces root of the run, which for a synthetic trace is where it was generated. */
-private fun GridPoint.workload(): WorkloadSpec {
-    val source = UriReference(workload.path)
-    return if (workload.efficient) {
+private fun GridPoint.workload(source: ResourceReference): WorkloadSpec =
+    if (workload.efficient) {
         EfficientTraceWorkloadSpec(source = source, sampleFraction = sampleFraction)
     } else {
         TraceWorkloadSpec(source = source, sampleFraction = sampleFraction)
     }
-}
 
 private fun topology(hosts: Int): TopologySpec =
     TopologySpec(

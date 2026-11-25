@@ -52,31 +52,11 @@ import org.opendc.simulator.compute.workload.trace.TraceWorkload
 import org.opendc.trace.parquet.LocalInputFile
 import java.nio.file.Path
 
-/**
- * A generated trace is only worth measuring if OpenDC reads it as the properties say, with either
- * loader, and runs every task of it, since a dropped task would make a run look cheap.
- */
 class TraceFilesTest {
     @TempDir
     lateinit var dir: Path
 
     private val small = SyntheticTrace(entry = "small", tasks = 6, fragments = 30, taskMinutes = 10, tasksAtOnce = 3)
-
-    private fun generated(trace: SyntheticTrace): Path = dir.resolve(trace.filesName).also { writeTrace(trace, it) }
-
-    private fun fragments(task: SimTask): List<TraceFragment> {
-        val workload = task.workload as TraceWorkload
-        return (0 until workload.length).map { workload.getFragment(it) }
-    }
-
-    /** Each column as `<repetition> <type>`, and its logical type if it has one, as the footer of [file] declares it. */
-    private fun columns(file: Path): Map<String, String> =
-        ParquetFileReader.open(LocalInputFile(file)).use { reader ->
-            reader.footer.fileMetaData.schema.fields.associate { field ->
-                val logical = field.logicalTypeAnnotation?.let { " $it" } ?: ""
-                field.name to "${field.repetition} ${field.asPrimitiveType().primitiveTypeName}$logical"
-            }
-        }
 
     @Test
     fun `a generated trace has the rows and the span that its shape says`() {
@@ -172,6 +152,21 @@ class TraceFilesTest {
             assertEquals(6, end.tasksCompleted, trace.name)
         }
     }
+
+    private fun generated(trace: SyntheticTrace): Path = dir.resolve(trace.filesName).also { writeTrace(trace, it) }
+
+    private fun fragments(task: SimTask): List<TraceFragment> {
+        val workload = task.workload as TraceWorkload
+        return (0 until workload.length).map { workload.getFragment(it) }
+    }
+
+    private fun columns(file: Path): Map<String, String> =
+        ParquetFileReader.open(LocalInputFile(file)).use { reader ->
+            reader.footer.fileMetaData.schema.fields.associate { field ->
+                val logical = field.logicalTypeAnnotation?.let { " $it" } ?: ""
+                field.name to "${field.repetition} ${field.asPrimitiveType().primitiveTypeName}$logical"
+            }
+        }
 
     private fun simulate(
         trace: SyntheticTrace,

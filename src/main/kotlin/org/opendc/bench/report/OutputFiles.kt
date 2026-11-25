@@ -38,20 +38,8 @@ const val MEASUREMENTS_FILE = "measurements.csv"
 const val ROWS_DIR = "rows"
 
 private const val RECORDING_SUFFIX = ".jfr"
-
 private const val SECONDS_PER_MINUTE = 60
 
-/**
- * What a campaign leaves in its output directory.
- *
- * Each run writes its row as a file of its own under `rows/`, whole or not at all, so that jobs on
- * several nodes never share a file; `measurements.csv` is the merge of those files, rebuilt from
- * them. A cell is empty when that figure could not be measured.
- *
- * The series behind a row land in a directory per kind: `timeline/` holds resident memory and heap
- * after collection over time, `cpu/` seconds by thread name and group, `components/` the share of
- * Java samples by part of the run, and `histogram/` bytes by class.
- */
 object OutputFiles {
     val COLUMNS =
         listOf(
@@ -66,8 +54,13 @@ object OutputFiles {
 
     val HEADER = COLUMNS.joinToString(",")
 
+    private const val CPU_AND_RSS_CELLS = 7
+    private const val GC_CELLS = 3
+    private const val JAVA_SHARE_CELLS = 4
+
     fun row(measurement: Measurement): String = cells(measurement).joinToString(",")
 
+    /** Each run's row gets a file of its own, written whole, since jobs on several nodes share the output directory. */
     fun writeRow(
         dir: Path,
         measurement: Measurement,
@@ -80,7 +73,6 @@ object OutputFiles {
         Files.move(staging, rows.resolve("${measurement.stem}.csv"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    /** The `point#repeat` keys of every row file that holds a whole row. */
     fun doneKeys(dir: Path): Set<String> =
         rowFiles(dir)
             .map(::rowOf)
@@ -88,7 +80,6 @@ object OutputFiles {
             .map { "${it[0]}#${it[1]}" }
             .toSet()
 
-    /** Rebuilds `measurements.csv` from the row files, whole or not at all. */
     fun mergeRows(dir: Path) {
         val lines = listOf(HEADER) + rowFiles(dir).map(::rowOf).filter { it.isNotEmpty() }.map { it.joinToString(",") }
         Files.createDirectories(dir)
@@ -98,7 +89,6 @@ object OutputFiles {
         Files.move(staging, dir.resolve(MEASUREMENTS_FILE), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    /** Writes the series behind one run's row, leaving out each kind the run has nothing for. */
     fun writeSeries(
         dir: Path,
         measurement: Measurement,
@@ -134,8 +124,8 @@ object OutputFiles {
     }
 
     /**
-     * Re-reads every `<stem>.jfr` a run kept under [recordings] and rewrites the `components/` and `histogram/` files
-     * under [dir] from it, for when the reading has been corrected since the run; returns how many were read.
+     * Rewrites the `components/` and `histogram/` files from the recordings kept under [recordings],
+     * for when their reading has been corrected since the runs. Returns how many recordings were read.
      */
     fun rewriteFromRecordings(
         recordings: Path,
@@ -161,51 +151,6 @@ object OutputFiles {
         }
     }
 
-    private fun rowFiles(dir: Path): List<Path> {
-        val rows = dir.resolve(ROWS_DIR)
-        if (!Files.isDirectory(rows)) {
-            return emptyList()
-        }
-        return rows.listDirectoryEntries("*.csv").sortedBy { it.fileName.toString() }
-    }
-
-    /** The cells of the row in [file], or none when the file is not a header and one whole row. */
-    private fun rowOf(file: Path): List<String> {
-        val lines = Files.readAllLines(file)
-        if (lines.size < 2 || lines[0] != HEADER) {
-            return emptyList()
-        }
-
-        val cells = lines[1].split(',')
-        return if (cells.size == COLUMNS.size) cells else emptyList()
-    }
-
-    private fun writeRecordingSeries(
-        dir: Path,
-        stem: String,
-        summary: RecordingSummary,
-    ) {
-        writeCsv(dir.resolve("components/$stem.csv"), "component,share", summary.componentShares.map { "${it.key.name},${it.value}" })
-
-        if (summary.histogramAtPeak.isNotEmpty()) {
-            writeCsv(
-                dir.resolve("histogram/$stem.csv"),
-                "class,count,bytes",
-                summary.histogramAtPeak.map { "${it.className},${it.count},${it.bytes}" },
-            )
-        }
-    }
-
-    private fun writeCsv(
-        file: Path,
-        header: String,
-        rows: List<String>,
-    ) {
-        Files.createDirectories(file.parent)
-        Files.write(file, listOf(header) + rows)
-    }
-
-    /** One cell per entry of [COLUMNS], in their order. */
     private fun cells(m: Measurement): List<String> =
         listOf(
             m.point.id,
@@ -246,7 +191,6 @@ object OutputFiles {
             RunEnd.TimedOut, is RunEnd.Exited -> ""
         }
 
-    /** `cpu_total_s`, the five `cpu_<group>_s` and `rss_peak_mb`. */
     private fun cpuAndRssCells(memory: ProcessMemory): List<String> =
         when (memory) {
             is ProcessMemory.Sampled -> {
@@ -259,14 +203,12 @@ object OutputFiles {
             ProcessMemory.Unsampled -> List(CPU_AND_RSS_CELLS) { "" }
         }
 
-    /** `vm_hwm_mb` and `heap_peak_used_mb`. */
     private fun peakCells(peak: PeakMemory): List<String> =
         when (peak) {
             is PeakMemory.Measured -> listOf(peak.residentMb.cell(), peak.liveHeapMb.cell())
             PeakMemory.Unmeasured -> listOf("", "")
         }
 
-    /** `heap_after_gc_peak_mb`, `gc_pause_s` and `gc_count`. */
     private fun gcCells(recording: RecordingReading): List<String> =
         when (recording) {
             is RecordingReading.Read ->
@@ -278,7 +220,6 @@ object OutputFiles {
             RecordingReading.Absent -> List(GC_CELLS) { "" }
         }
 
-    /** Collecting and writing share the one `java_exporting_share` cell; `components/` keeps them apart. */
     private fun javaShareCells(recording: RecordingReading): List<String> =
         when (recording) {
             is RecordingReading.Read -> {
@@ -295,7 +236,46 @@ object OutputFiles {
 
     private fun Double.cell(): String = if (isNaN()) "" else toString()
 
-    private const val CPU_AND_RSS_CELLS = 7
-    private const val GC_CELLS = 3
-    private const val JAVA_SHARE_CELLS = 4
+    private fun rowFiles(dir: Path): List<Path> {
+        val rows = dir.resolve(ROWS_DIR)
+        if (!Files.isDirectory(rows)) {
+            return emptyList()
+        }
+        return rows.listDirectoryEntries("*.csv").sortedBy { it.fileName.toString() }
+    }
+
+    private fun rowOf(file: Path): List<String> {
+        val lines = Files.readAllLines(file)
+        if (lines.size < 2 || lines[0] != HEADER) {
+            return emptyList()
+        }
+
+        val cells = lines[1].split(',')
+        return if (cells.size == COLUMNS.size) cells else emptyList()
+    }
+
+    private fun writeRecordingSeries(
+        dir: Path,
+        stem: String,
+        summary: RecordingSummary,
+    ) {
+        writeCsv(dir.resolve("components/$stem.csv"), "component,share", summary.componentShares.map { "${it.key.name},${it.value}" })
+
+        if (summary.histogramAtPeak.isNotEmpty()) {
+            writeCsv(
+                dir.resolve("histogram/$stem.csv"),
+                "class,count,bytes",
+                summary.histogramAtPeak.map { "${it.className},${it.count},${it.bytes}" },
+            )
+        }
+    }
+
+    private fun writeCsv(
+        file: Path,
+        header: String,
+        rows: List<String>,
+    ) {
+        Files.createDirectories(file.parent)
+        Files.write(file, listOf(header) + rows)
+    }
 }

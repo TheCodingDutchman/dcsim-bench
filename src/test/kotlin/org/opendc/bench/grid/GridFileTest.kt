@@ -73,36 +73,6 @@ class GridFileTest {
             maxHeapMb = listOf(4096, 1024),
         )
 
-    private fun read(text: String): GridReading {
-        val file = dir.resolve("grid.json")
-        Files.writeString(file, text)
-        return readGrid(file)
-    }
-
-    private fun gridOf(text: String): Grid =
-        when (val reading = read(text)) {
-            is GridReading.Read -> reading.grid
-            is GridReading.Rejected -> fail("rejected: ${reading.problems}")
-        }
-
-    private fun problemsOf(text: String): List<String> =
-        when (val reading = read(text)) {
-            is GridReading.Read -> fail("read as ${reading.grid}")
-            is GridReading.Rejected -> reading.problems
-        }
-
-    /** The file with [axes] added to the three keys every grid needs. */
-    private fun fileWith(axes: String): String =
-        """{ "workloads": [{ "name": "t", "path": "p" }], "hosts": [8], "maxHeapMb": [1024], $axes }"""
-
-    private fun assertProblem(
-        grid: Grid,
-        vararg parts: String,
-    ) {
-        val problems = grid.problems()
-        assertTrue(problems.any { problem -> parts.all { it in problem } }, "no problem names ${parts.toList()}: $problems")
-    }
-
     @Test
     fun `a file with workloads, hosts and heaps reads, with one value on every other axis`() {
         val grid = gridOf("""{ "workloads": [{ "name": "t", "path": "p" }], "hosts": [8], "maxHeapMb": [1024] }""")
@@ -567,5 +537,34 @@ class GridFileTest {
             val reading = inspectTrace(Path.of(workload.path!!))
             assertTrue(reading is TraceReading.Readable, "${workload.name}: $reading")
         }
+    }
+
+    private fun read(text: String): GridReading {
+        val file = dir.resolve("grid.json")
+        Files.writeString(file, text)
+        return readGrid(file)
+    }
+
+    private fun gridOf(text: String): Grid =
+        when (val reading = read(text)) {
+            is GridReading.Read -> reading.grid
+            is GridReading.Rejected -> fail("rejected: ${reading.problems}")
+        }
+
+    private fun problemsOf(text: String): List<String> =
+        when (val reading = read(text)) {
+            is GridReading.Read -> fail("read as ${reading.grid}")
+            is GridReading.Rejected -> reading.problems
+        }
+
+    private fun fileWith(axes: String): String =
+        """{ "workloads": [{ "name": "t", "path": "p" }], "hosts": [8], "maxHeapMb": [1024], $axes }"""
+
+    private fun assertProblem(
+        grid: Grid,
+        vararg parts: String,
+    ) {
+        val problems = grid.problems()
+        assertTrue(problems.any { problem -> parts.all { it in problem } }, "no problem names ${parts.toList()}: $problems")
     }
 }

@@ -27,93 +27,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 
-/** Who in the run's process is burning CPU, told apart by the kernel's 15-character thread name. */
-enum class ThreadGroup {
-    /** The runner's fork-join workers, where loading, the engine and metric collection all run. */
-    SIMULATION,
-
-    /** The parquet writer threads behind each exported table. */
-    WRITER,
-    GC,
-    JIT,
-
-    /** Everything else, the main thread among them: it only waits for the simulation to return. */
-    OTHER,
-}
-
-fun threadGroupOf(comm: String): ThreadGroup =
-    when {
-        comm.startsWith("ForkJoinPool-") -> ThreadGroup.SIMULATION
-        comm.startsWith("org.opendc") || "Parquet" in comm -> ThreadGroup.WRITER
-        GC_THREAD_PREFIXES.any { comm.startsWith(it) } -> ThreadGroup.GC
-        comm.startsWith("C1 Compiler") || comm.startsWith("C2 Compiler") -> ThreadGroup.JIT
-        else -> ThreadGroup.OTHER
-    }
-
-private val GC_THREAD_PREFIXES = listOf("GC Thread", "G1 ", "VM Thread", "Concurrent", "Parallel GC")
-
-/** One thread's line of `/proc/<pid>/task/<tid>/stat`: its cumulative user plus system time in clock ticks. */
-data class ThreadStat(
-    val tid: Long,
-    val comm: String,
-    val cpuTicks: Long,
-)
-
-/** The name sits in parentheses and may itself hold spaces and parentheses, so the fields are counted from its end. */
-fun parseStat(line: String): ThreadStat {
-    val open = line.indexOf('(')
-    val close = line.lastIndexOf(')')
-    val fields = line.substring(close + 1).trim().split(' ')
-
-    return ThreadStat(
-        tid = line.substring(0, open).trim().toLong(),
-        comm = line.substring(open + 1, close),
-        cpuTicks = fields[UTIME_FIELD].toLong() + fields[STIME_FIELD].toLong(),
-    )
-}
-
 private const val UTIME_FIELD = 11
 private const val STIME_FIELD = 12
 
-/** The `VmRSS` line of `/proc/<pid>/status`, or zero when the file has none. */
-fun parseRssKb(status: String): Long =
-    status
-        .lineSequence()
-        .filter { it.startsWith("VmRSS:") }
-        .map { it.split(WHITESPACE)[1].toLong() }
-        .firstOrNull() ?: 0L
-
 private val WHITESPACE = Regex("\\s+")
 
-data class RssSample(
-    val tSeconds: Double,
-    val rssMb: Double,
-)
+private val GC_THREAD_PREFIXES = listOf("GC Thread", "G1 ", "VM Thread", "Concurrent", "Parallel GC")
 
-/**
- * What the sampler saw of a process: its resident memory over time, and CPU seconds by the kernel's
- * thread name, threads of one name summed, so that a grouping can be redone from the files later.
- */
-data class ProcSummary(
-    val rss: List<RssSample>,
-    val cpuByThread: Map<String, Double>,
-    val rssPeakMb: Double,
-) {
-    val cpuSeconds: Map<ThreadGroup, Double>
-        get() {
-            val seconds = ThreadGroup.entries.associateWith { 0.0 }.toMutableMap()
-            for ((comm, cpu) in cpuByThread) {
-                val group = threadGroupOf(comm)
-                seconds[group] = seconds.getValue(group) + cpu
-            }
-            return seconds
-        }
-}
-
-/**
- * Polls one process's `/proc` directory on a daemon thread. Per-thread CPU counters only grow, so
- * the last reading of each thread is its total, and a thread that is gone keeps the total it had.
- */
 class ProcSampler(
     private val root: Path,
     private val periodMillis: Long = DEFAULT_PERIOD_MILLIS,
@@ -121,7 +41,10 @@ class ProcSampler(
 ) : AutoCloseable {
     private val startedAt = System.nanoTime()
     private val rss = mutableListOf<RssSample>()
+
+    // CPU counters only grow, so a thread's last reading is its total, even once the thread has exited.
     private val latestByThread = mutableMapOf<Long, ThreadStat>()
+
     private val worker = Thread.ofPlatform().daemon().name("proc-sampler").unstarted(::loop)
 
     fun start() {
@@ -191,7 +114,7 @@ class ProcSampler(
     companion object {
         const val DEFAULT_PERIOD_MILLIS = 200L
 
-        /** Linux reports thread times in `USER_HZ` ticks, which is 100 on every build that matters here. */
+        /** Linux's `USER_HZ`, which is 100 on every build that matters here. */
         const val CLOCK_TICKS_PER_SECOND = 100L
         private const val NANOS_PER_SECOND = 1e9
         private const val KB_PER_MB = 1024.0
@@ -202,3 +125,65 @@ class ProcSampler(
         ): ProcSampler = ProcSampler(Path.of("/proc", pid.toString()), periodMillis)
     }
 }
+
+/**
+ * @property cpuByThread CPU seconds by thread name, summed over the threads of one name.
+ */
+data class ProcSummary(
+    val rss: List<RssSample>,
+    val cpuByThread: Map<String, Double>,
+    val rssPeakMb: Double,
+) {
+    val cpuSeconds: Map<ThreadGroup, Double>
+        get() {
+            val seconds = ThreadGroup.entries.associateWith { 0.0 }.toMutableMap()
+            for ((comm, cpu) in cpuByThread) {
+                val group = threadGroupOf(comm)
+                seconds[group] = seconds.getValue(group) + cpu
+            }
+            return seconds
+        }
+}
+
+data class RssSample(
+    val tSeconds: Double,
+    val rssMb: Double,
+)
+
+enum class ThreadGroup { SIMULATION, WRITER, GC, JIT, OTHER }
+
+/** [comm] is the kernel's name for the thread, cut to 15 characters. */
+fun threadGroupOf(comm: String): ThreadGroup =
+    when {
+        comm.startsWith("ForkJoinPool-") -> ThreadGroup.SIMULATION
+        comm.startsWith("org.opendc") || "Parquet" in comm -> ThreadGroup.WRITER
+        GC_THREAD_PREFIXES.any { comm.startsWith(it) } -> ThreadGroup.GC
+        comm.startsWith("C1 Compiler") || comm.startsWith("C2 Compiler") -> ThreadGroup.JIT
+        else -> ThreadGroup.OTHER
+    }
+
+data class ThreadStat(
+    val tid: Long,
+    val comm: String,
+    val cpuTicks: Long,
+)
+
+/** The thread name may itself hold spaces and parentheses, so the fields are counted from its closing parenthesis. */
+fun parseStat(line: String): ThreadStat {
+    val open = line.indexOf('(')
+    val close = line.lastIndexOf(')')
+    val fields = line.substring(close + 1).trim().split(' ')
+
+    return ThreadStat(
+        tid = line.substring(0, open).trim().toLong(),
+        comm = line.substring(open + 1, close),
+        cpuTicks = fields[UTIME_FIELD].toLong() + fields[STIME_FIELD].toLong(),
+    )
+}
+
+fun parseRssKb(status: String): Long =
+    status
+        .lineSequence()
+        .filter { it.startsWith("VmRSS:") }
+        .map { it.split(WHITESPACE)[1].toLong() }
+        .firstOrNull() ?: 0L

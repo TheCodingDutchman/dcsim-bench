@@ -24,7 +24,6 @@ package org.opendc.bench
 
 import java.nio.file.Path
 
-/** The public SDK traces this repository carries, resolved from the project directory tests run in. */
 object Fixtures {
     val TRACES: Path = Path.of("src/test/resources/traces").toAbsolutePath().normalize()
 

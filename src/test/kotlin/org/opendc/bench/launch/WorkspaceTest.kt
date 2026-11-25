@@ -71,9 +71,6 @@ class WorkspaceTest {
 
     private val scenario = point.scenario()
 
-    private fun requestOf(workspace: Workspace): RunRequest =
-        SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(workspace.request))
-
     @Test
     fun `the request carries the scenario and the absolute traces root`() {
         val request = requestOf(prepareWorkspace(scenario, Fixtures.TRACES, dir))
@@ -128,4 +125,7 @@ class WorkspaceTest {
         assertFalse(Files.exists(workspace.simulated), "the old seconds would be read as this run's")
         assertFalse(Files.exists(workspace.outputDir), "the old output would be counted as this run's")
     }
+
+    private fun requestOf(workspace: Workspace): RunRequest =
+        SdkJson.json.decodeFromString(RunRequest.serializer(), Files.readString(workspace.request))
 }

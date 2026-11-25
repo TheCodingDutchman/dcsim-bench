@@ -42,32 +42,9 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.listDirectoryEntries
 
-/** A measurement campaign is long and gets interrupted, so what matters is that it picks up where it stopped. */
 class MeasureTest {
     @TempDir
     lateinit var dir: Path
-
-    private fun grid(
-        hosts: List<Int>,
-        maxHeapMb: List<Int> = listOf(256),
-    ) = Grid(workloads = listOf(GridWorkload(name = "bb", path = "bitbrains-small")), hosts = hosts, maxHeapMb = maxHeapMb)
-
-    private fun job(
-        grid: Grid,
-        only: Set<String> = emptySet(),
-        maxPoints: Int = Int.MAX_VALUE,
-        work: Path = dir.resolve("out/work"),
-        settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
-    ) = MeasureJob(
-        grid = grid,
-        tracesRoot = Fixtures.TRACES,
-        out = dir.resolve("out"),
-        work = work,
-        settings = settings,
-        only = only,
-        maxPoints = maxPoints,
-        runMain = StubRun::class.java.name,
-    )
 
     @Test
     fun `components and histograms are rewritten from kept recordings`() {
@@ -184,4 +161,26 @@ class MeasureTest {
         assertTrue(inventory is Inventory.Broken, "$inventory")
         assertEquals("missing", (inventory as Inventory.Broken).trace)
     }
+
+    private fun grid(
+        hosts: List<Int>,
+        maxHeapMb: List<Int> = listOf(256),
+    ) = Grid(workloads = listOf(GridWorkload(name = "bb", path = "bitbrains-small")), hosts = hosts, maxHeapMb = maxHeapMb)
+
+    private fun job(
+        grid: Grid,
+        only: Set<String> = emptySet(),
+        maxPoints: Int = Int.MAX_VALUE,
+        work: Path = dir.resolve("out/work"),
+        settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
+    ) = MeasureJob(
+        grid = grid,
+        tracesRoot = Fixtures.TRACES,
+        out = dir.resolve("out"),
+        work = work,
+        settings = settings,
+        only = only,
+        maxPoints = maxPoints,
+        runMain = StubRun::class.java.name,
+    )
 }

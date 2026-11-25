@@ -32,10 +32,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.thread
 
-/**
- * The sampler reads another process's `/proc` while that process is changing underneath it, so
- * what matters is that it parses the kernel's quirks and survives threads coming and going.
- */
 class ProcSamplerTest {
     @TempDir
     lateinit var dir: Path

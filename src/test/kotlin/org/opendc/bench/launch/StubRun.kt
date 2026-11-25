@@ -38,16 +38,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
-/**
- * Stands in for the real run in tests: reads the request its argument names, holds some heap, leaves
- * output, sleeps, then leaves the simulated seconds of a clean exit and the peak report beside the
- * request, and exits as told.
- *
- * `STUB_ALLOC_MB`, `STUB_SLEEP_MS`, `STUB_LOG_LINES` and `STUB_EXIT` in the environment shape the run;
- * `STUB_SIMULATED=0` leaves the simulated seconds out, as no real run that exits cleanly does.
- *
- * Like a real run, it fails with [NO_TRACE] when the trace of its scenario is not where the request says.
- */
+/** Stands in for the real run in tests, shaped by the `STUB_` variables of its environment. */
 object StubRun {
     const val SIMULATE_SECONDS = 0.25
 
@@ -55,7 +46,6 @@ object StubRun {
 
     const val OUTPUT_BYTES = 16
 
-    /** The heap a run holds unless `STUB_ALLOC_MB` says otherwise. */
     const val HELD_MB = 64
 
     val PEAK = PeakMemory.Measured(residentMb = 100.0, liveHeapMb = 50.0)

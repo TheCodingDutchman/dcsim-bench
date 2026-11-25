@@ -51,34 +51,14 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.walk
 
-/** Whether a run's recording outlives its workspace. */
-sealed interface Recordings {
-    data object Discard : Recordings
+const val LOG_TAIL_LINES = 500
 
-    /** The dump is copied to `<dir>/<stem>.jfr` when the JVM wrote one. */
-    data class Keep(val dir: Path) : Recordings
-}
+private const val NANOS_PER_SECOND = 1e9
 
 /**
- * @property timeout How long the run may take before it is killed and the point recorded as [RunEnd.TimedOut].
- * @property histogram Whether the recording counts objects after each collection, which costs a heap walk per collection.
- * @property recordings Whether each run's recording is kept, for reading by hand what the summary does not carry.
- */
-data class RunSettings(
-    val timeout: Duration,
-    val histogram: Boolean,
-    val recordings: Recordings = Recordings.Discard,
-)
-
-/**
- * Runs [point] once in a fresh JVM of its own, which sees the whole node, and measures that JVM from
- * outside: its exit, its wall time, `/proc` while it runs, its recording and the files it leaves.
- *
- * The run's output streams into the workspace, so that a chatty run does not write to the output
- * directory while it is timed. Afterwards [log] gets the last [LOG_TAIL_LINES] lines of a finished
- * run, and every line of a run that failed or was killed.
- *
- * The workspace is removed whatever happens, and a run that is still alive is killed.
+ * Runs [point] once in a JVM of its own, and measures that JVM from outside.
+ * The run's output goes to the workspace, so that it does not touch the output directory while it is timed.
+ * Afterwards [log] gets the last [LOG_TAIL_LINES] lines of a finished run, and every line of any other.
  */
 fun runPoint(
     point: GridPoint,
@@ -153,9 +133,21 @@ fun runPoint(
 }
 
 /**
- * The command that runs [request] in a JVM of its own with the point's heap, collector and recording.
- * Each entry of [classpath] is made absolute, since that JVM starts in the workspace.
+ * @property histogram Whether the recording counts objects after each collection, which costs a heap walk per collection.
  */
+data class RunSettings(
+    val timeout: Duration,
+    val histogram: Boolean,
+    val recordings: Recordings = Recordings.Discard,
+)
+
+sealed interface Recordings {
+    data object Discard : Recordings
+
+    /** Copies each run's dump, when the JVM wrote one, to `<dir>/<stem>.jfr`. */
+    data class Keep(val dir: Path) : Recordings
+}
+
 fun runCommand(
     heapMb: Int,
     collector: Collector,
@@ -178,10 +170,76 @@ fun runCommand(
         add(request.toString())
     }
 
-private const val NANOS_PER_SECOND = 1e9
+private sealed interface Sampling {
+    fun stop(): ProcessMemory
 
-/** How much of a finished run's output is worth keeping; a run that failed or was killed keeps all of it. */
-const val LOG_TAIL_LINES = 500
+    class Proc(private val sampler: ProcSampler) : Sampling {
+        override fun stop(): ProcessMemory {
+            sampler.close()
+            return ProcessMemory.Sampled(sampler.summary())
+        }
+    }
+
+    data object None : Sampling {
+        override fun stop(): ProcessMemory = ProcessMemory.Unsampled
+    }
+
+    companion object {
+        fun of(pid: Long): Sampling =
+            if (Files.isDirectory(Path.of("/proc", pid.toString()))) {
+                Proc(ProcSampler.ofProcess(pid).also { it.start() })
+            } else {
+                None
+            }
+    }
+}
+
+private fun runEnd(
+    finished: Boolean,
+    exitCode: Int,
+    simulated: Path,
+): RunEnd {
+    if (!finished) {
+        return RunEnd.TimedOut
+    }
+
+    val reason = exitReasonOf(exitCode)
+    return if (reason == ExitReason.OK) cleanExit(simulated) else RunEnd.Exited(reason)
+}
+
+private fun cleanExit(simulated: Path): RunEnd =
+    try {
+        RunEnd.Finished(SdkJson.json.decodeFromString(Simulated.serializer(), Files.readString(simulated)).seconds)
+    } catch (e: IOException) {
+        RunEnd.Exited(ExitReason.UNKNOWN)
+    } catch (e: IllegalArgumentException) {
+        RunEnd.Exited(ExitReason.UNKNOWN)
+    }
+
+private fun peakReport(file: Path): PeakMemory =
+    try {
+        peakMemoryOf(Files.readString(file))
+    } catch (e: IOException) {
+        PeakMemory.Unmeasured
+    }
+
+private fun bytesUnder(dir: Path): Long =
+    if (Files.isDirectory(dir)) dir.walk().filter { Files.isRegularFile(it) }.sumOf { Files.size(it) } else 0L
+
+private fun keep(
+    recordings: Recordings,
+    dump: Path,
+    stem: String,
+) {
+    when (recordings) {
+        Recordings.Discard -> {}
+        is Recordings.Keep ->
+            if (Files.isRegularFile(dump) && Files.size(dump) > 0) {
+                Files.createDirectories(recordings.dir)
+                Files.copy(dump, recordings.dir.resolve("$stem.jfr"), StandardCopyOption.REPLACE_EXISTING)
+            }
+    }
+}
 
 private fun publishLog(
     source: Path,
@@ -209,76 +267,3 @@ private fun publishLog(
     }
     Files.write(log, tail)
 }
-
-private fun keep(
-    recordings: Recordings,
-    dump: Path,
-    stem: String,
-) {
-    when (recordings) {
-        Recordings.Discard -> {}
-        is Recordings.Keep ->
-            if (Files.isRegularFile(dump) && Files.size(dump) > 0) {
-                Files.createDirectories(recordings.dir)
-                Files.copy(dump, recordings.dir.resolve("$stem.jfr"), StandardCopyOption.REPLACE_EXISTING)
-            }
-    }
-}
-
-private fun runEnd(
-    finished: Boolean,
-    exitCode: Int,
-    simulated: Path,
-): RunEnd {
-    if (!finished) {
-        return RunEnd.TimedOut
-    }
-
-    val reason = exitReasonOf(exitCode)
-    return if (reason == ExitReason.OK) cleanExit(simulated) else RunEnd.Exited(reason)
-}
-
-/** A clean exit is a finished run only with the seconds `simulate()` took; without them nothing says it returned. */
-private fun cleanExit(simulated: Path): RunEnd =
-    try {
-        RunEnd.Finished(SdkJson.json.decodeFromString(Simulated.serializer(), Files.readString(simulated)).seconds)
-    } catch (e: IOException) {
-        RunEnd.Exited(ExitReason.UNKNOWN)
-    } catch (e: IllegalArgumentException) {
-        RunEnd.Exited(ExitReason.UNKNOWN)
-    }
-
-/** `/proc` is read where it exists; elsewhere the memory columns stay empty. */
-private sealed interface Sampling {
-    fun stop(): ProcessMemory
-
-    class Proc(private val sampler: ProcSampler) : Sampling {
-        override fun stop(): ProcessMemory {
-            sampler.close()
-            return ProcessMemory.Sampled(sampler.summary())
-        }
-    }
-
-    data object None : Sampling {
-        override fun stop(): ProcessMemory = ProcessMemory.Unsampled
-    }
-
-    companion object {
-        fun of(pid: Long): Sampling =
-            if (Files.isDirectory(Path.of("/proc", pid.toString()))) {
-                Proc(ProcSampler.ofProcess(pid).also { it.start() })
-            } else {
-                None
-            }
-    }
-}
-
-private fun peakReport(file: Path): PeakMemory =
-    try {
-        peakMemoryOf(Files.readString(file))
-    } catch (e: IOException) {
-        PeakMemory.Unmeasured
-    }
-
-private fun bytesUnder(dir: Path): Long =
-    if (Files.isDirectory(dir)) dir.walk().filter { Files.isRegularFile(it) }.sumOf { Files.size(it) } else 0L
