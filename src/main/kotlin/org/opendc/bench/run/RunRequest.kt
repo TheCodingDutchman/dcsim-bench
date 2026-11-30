@@ -22,27 +22,8 @@
 
 package org.opendc.bench.run
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.opendc.sdk.model.scenario.ScenarioSpec
-import org.opendc.sdk.model.serialization.SdkJson
-
-const val RUN_MAIN = "org.opendc.bench.run.RunScenarioKt"
-
-const val REQUEST_FILE = "run.json"
-const val OUTPUT_DIR = "output"
-const val SIMULATED_FILE = "simulated.json"
-const val PEAK_MEMORY_FILE = "peak-memory.json"
-
-const val EXIT_OK = 0
-
-// The codes a run chooses start at twenty to stay clear of those it does not choose: 1 for an
-// uncaught error, 3 under -XX:+ExitOnOutOfMemoryError, and 128 plus the signal when it is killed.
-const val EXIT_INVALID_SPEC = 20
-const val EXIT_SIMULATION_ERROR = 21
-
-const val EXIT_ON_OUT_OF_MEMORY = "-XX:+ExitOnOutOfMemoryError"
-const val JVM_OUT_OF_MEMORY = 3
 
 /**
  * @property inputs The absolute path of the traces root, which the scenario's trace paths resolve under.
@@ -52,40 +33,3 @@ data class RunRequest(
     val scenario: ScenarioSpec,
     val inputs: String,
 )
-
-/** The wall-clock seconds `simulate()` took. */
-@Serializable
-data class Simulated(val seconds: Double)
-
-@Serializable
-sealed interface PeakMemory {
-    @Serializable
-    @SerialName("measured")
-    data class Measured(
-        val residentMb: Double,
-        val liveHeapMb: Double,
-    ) : PeakMemory
-
-    /** Off Linux, or when the run wrote no report because it ran out of memory or was killed. */
-    @Serializable
-    @SerialName("unmeasured")
-    data object Unmeasured : PeakMemory
-}
-
-fun peakMemoryOf(text: String): PeakMemory =
-    try {
-        SdkJson.json.decodeFromString(PeakMemory.serializer(), text)
-    } catch (e: IllegalArgumentException) {
-        PeakMemory.Unmeasured
-    }
-
-enum class ExitReason { OK, INVALID_SPEC, SIMULATION_ERROR, OOM, UNKNOWN }
-
-fun exitReasonOf(code: Int): ExitReason =
-    when (code) {
-        EXIT_OK -> ExitReason.OK
-        EXIT_INVALID_SPEC -> ExitReason.INVALID_SPEC
-        EXIT_SIMULATION_ERROR -> ExitReason.SIMULATION_ERROR
-        JVM_OUT_OF_MEMORY -> ExitReason.OOM
-        else -> ExitReason.UNKNOWN
-    }

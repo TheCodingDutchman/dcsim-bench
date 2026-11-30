@@ -52,6 +52,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.walk
 
 const val LOG_TAIL_LINES = 500
+const val OPENDC2_CLASSPATH_PROPERTY = "org.opendc.bench.opendc2.classpath"
 
 private const val NANOS_PER_SECOND = 1e9
 
@@ -70,8 +71,13 @@ fun runPoint(
     log: Path,
     runMain: String = RUN_MAIN,
     env: Map<String, String> = emptyMap(),
+    opendc2: Boolean = false,
 ): Measurement {
-    val workspace = prepareWorkspace(point.scenario(), tracesRoot, workDir)
+    val workspace = if (opendc2) {
+        prepareOpenDC2Workspace(point.scenario(), tracesRoot.resolve(point.workload.path).toAbsolutePath(), workDir)
+    } else {
+        prepareWorkspace(point.scenario(), tracesRoot, workDir)
+    }
 
     try {
         val command =
@@ -79,7 +85,7 @@ fun runPoint(
                 heapMb = point.maxHeapMb,
                 collector = point.collector,
                 recording = recordingFlags(workspace.recording, workspace.recordingRepository, settings.histogram),
-                classpath = System.getProperty("java.class.path"),
+                classpath = if (opendc2) resolveOpendc2Classpath() else System.getProperty("java.class.path"),
                 runMain = runMain,
                 request = workspace.request,
             )
@@ -128,7 +134,7 @@ fun runPoint(
             }
         }
     } finally {
-        workspace.dir.toFile().deleteRecursively()
+//        workspace.dir.toFile().deleteRecursively()
     }
 }
 
@@ -169,6 +175,18 @@ fun runCommand(
         add(runMain)
         add(request.toString())
     }
+
+private fun resolveOpendc2Classpath(): String {
+    val configured = System.getProperty(OPENDC2_CLASSPATH_PROPERTY)
+
+    return if (configured.isNotBlank()) {
+        error(
+            "Could not locate OpenDC2 classpath: set -D$OPENDC2_CLASSPATH_PROPERTY"
+        )
+    } else {
+        configured
+    }
+}
 
 private sealed interface Sampling {
     fun stop(): ProcessMemory

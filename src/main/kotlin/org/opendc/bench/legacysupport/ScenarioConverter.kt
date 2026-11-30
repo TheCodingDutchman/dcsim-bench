@@ -1,3 +1,25 @@
+/*
+ * Copyright (c) 2026 AtLarge Research
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
 package org.opendc.bench.legacysupport
 
 import kotlinx.serialization.json.Json
@@ -17,6 +39,7 @@ import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import org.opendc.sdk.model.telemetry.ColumnSelection
 import org.opendc.sdk.model.telemetry.OnlyColumns
+import org.opendc.sdk.model.telemetry.OutputFileSpec
 import org.opendc.sdk.model.topology.AsymptoticPowerModelSpec
 import org.opendc.sdk.model.topology.BestEffortPolicySpec
 import org.opendc.sdk.model.topology.ConstantPowerModelSpec
@@ -44,6 +67,8 @@ import org.opendc.sdk.model.workload.InlineWorkloadSpec
 import org.opendc.sdk.model.workload.ScalingPolicySpec
 import org.opendc.sdk.model.workload.TraceWorkloadSpec
 
+class ConversionException(message: String) : RuntimeException(message)
+
 /**
  * Converts an OpenDC3 scenario specification to OpenDC2's format in JSON.
  * This function does not fully validate is completely valid for OpenDC2.
@@ -54,7 +79,7 @@ import org.opendc.sdk.model.workload.TraceWorkloadSpec
  * @param workloadTraceDirPath - the path containing the workload trace files
  * @param failureTracePath - the path to the failure trace
  */
-fun convertScenarioSpecToLegacyExperiment(
+fun convertScenarioSpecToOpendc2Experiment(
     scenarioSpec: ScenarioSpec,
     outputPath: String,
     topologyFilePath: String,
@@ -62,7 +87,7 @@ fun convertScenarioSpecToLegacyExperiment(
     failureTracePath: String?
 ): JsonObject = buildJsonObject {
     put("name", scenarioSpec.name)
-    put("outputPath", outputPath)
+    put("outputFolder", outputPath)
     putJsonArray("topologies") {
         addJsonObject {
             put("pathToFile", topologyFilePath)
@@ -103,7 +128,7 @@ fun convertScenarioSpecToLegacyExperiment(
                 }
 
                 is InlineWorkloadSpec ->
-                    throw Error("OpenDC2 does not support inline workload specifications!")
+                    throw ConversionException("OpenDC2 does not support inline workload specifications!")
             }
         }
     }
@@ -116,7 +141,7 @@ fun convertScenarioSpecToLegacyExperiment(
                     put("policyName", allocationPolicy.prefabName.name)
                 }
 
-                else -> throw Error("Custom allocation policies are currently not supported by this converter!")
+                else -> throw ConversionException("Custom allocation policies are currently not supported by this converter!")
             }
         }
     }
@@ -135,7 +160,7 @@ fun convertScenarioSpecToLegacyExperiment(
 
                 is TraceBasedFailureSpec -> {
                     if (failureTracePath == null)
-                        throw Error("Failure model is trace based, but no path provided to trace!")
+                        throw ConversionException("Failure model is trace based, but no path provided to trace!")
 
                     put("type", "trace-based")
                     put("pathToFile", failureTracePath)
@@ -143,11 +168,11 @@ fun convertScenarioSpecToLegacyExperiment(
                 }
 
                 is InlineTraceBasedFailureSpec -> {
-                    throw Error("Inline failure traces are not supported by OpenDC2!")
+                    throw ConversionException("Inline failure traces are not supported by OpenDC2!")
                 }
 
                 is CustomFailureSpec -> {
-                    throw Error("Custom failure model is currently not supported by this converter!")
+                    throw ConversionException("Custom failure model is currently not supported by this converter!")
                 }
             }
         }
@@ -170,7 +195,15 @@ fun convertScenarioSpecToLegacyExperiment(
             put("printFrequency", scenarioSpec.exportModel.printFrequency)
             putJsonArray("filesToExport") {
                 scenarioSpec.exportModel.filesToExport.forEach { file ->
-                    add(Json.encodeToJsonElement(file))
+                    if (
+                        file == OutputFileSpec.BATTERY
+                        || file == OutputFileSpec.HOST
+                        || file == OutputFileSpec.POWER_SOURCE
+                        || file == OutputFileSpec.SERVICE
+                        || file == OutputFileSpec.TASK
+                    ) {
+                        add(Json.encodeToJsonElement(file))
+                    }
                 }
             }
             putJsonObject("computeExportConfig") {
@@ -220,17 +253,17 @@ fun convertScenarioSpecToLegacyExperiment(
  * @param topologySpec - the topology specification to convert
  * @param carbonTracePath - the path to a carbon trace, if any. Path should follow OpenDC2 relative addressing
  */
-fun convertTopologySpecToJson(
+fun convertTopologySpecToOpendc2(
     topologySpec: TopologySpec,
     carbonTracePath: String?
 ): JsonObject = buildJsonObject {
     if (!topologySpec.clusters.isNullOrEmpty())
-        throw Error("Cannot convert legacy topology!")
+        throw ConversionException("Cannot convert legacy topology!")
 
     if (topologySpec.datacenters.isNullOrEmpty())
-        throw Error("Datacenters must not be null!")
+        throw ConversionException("Datacenters must not be null!")
     if (topologySpec.datacenters!!.size > 1)
-        throw Error("OpenDC2 converter does not support multiple datacenters!")
+        throw ConversionException("OpenDC2 converter does not support multiple datacenters!")
 
     val dc = topologySpec.datacenters!!.first()
     putJsonArray("clusters") {
@@ -246,7 +279,7 @@ fun convertTopologySpecToJson(
 
                             putJsonObject("cpu") {
                                 put("coreCount", host.cpu.coreCount)
-                                put("frequency", host.cpu.coreSpeed.toMHz())
+                                put("coreSpeed", host.cpu.coreSpeed.toMHz())
                                 put("count", host.cpu.count)
                                 put("vendor", host.cpu.vendor)
                                 put("modelName", host.cpu.modelName)

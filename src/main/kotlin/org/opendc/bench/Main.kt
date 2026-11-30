@@ -56,6 +56,8 @@ import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.run.OPENDC2_RUN_MAIN
+import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.synthetic.writeTrace
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
@@ -296,6 +298,7 @@ private class MeasureOptions : OptionGroup() {
     private val histogram by option("--histogram").flag()
     private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
     private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
+    private val opendc2 by option("--opendc2", help = "Measure on OpenDC2").flag()
 
     fun job(): MeasureJob {
         val grid = usableGrid(gridFile)
@@ -320,6 +323,8 @@ private class MeasureOptions : OptionGroup() {
                 ),
             only = only.toSet(),
             maxPoints = maxPoints,
+            runMain = if (opendc2) OPENDC2_RUN_MAIN else RUN_MAIN,
+            opendc2 = opendc2,
         )
     }
 }

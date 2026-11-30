@@ -73,6 +73,7 @@ fun measure(job: MeasureJob): Int {
                         settings = job.settings,
                         log = job.out.resolve("logs").resolve("${point.id}-$repeat.log"),
                         runMain = job.runMain,
+                        opendc2 = job.opendc2
                     )
 
                 OutputFiles.writeRow(job.out, measurement)
@@ -104,6 +105,7 @@ data class MeasureJob(
     val only: Set<String> = emptySet(),
     val maxPoints: Int = Int.MAX_VALUE,
     val runMain: String = RUN_MAIN,
+    val opendc2: Boolean = false,
 )
 
 /** Named after this process, so that two commands sharing a work directory never remove each other's traces. */
