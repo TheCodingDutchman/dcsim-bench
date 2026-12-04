@@ -134,7 +134,7 @@ fun runPoint(
             }
         }
     } finally {
-//        workspace.dir.toFile().deleteRecursively()
+        workspace.dir.toFile().deleteRecursively()
     }
 }
 
@@ -179,13 +179,20 @@ fun runCommand(
 private fun resolveOpendc2Classpath(): String {
     val configured = System.getProperty(OPENDC2_CLASSPATH_PROPERTY)
 
-    return if (configured.isNotBlank()) {
-        error(
-            "Could not locate OpenDC2 classpath: set -D$OPENDC2_CLASSPATH_PROPERTY"
-        )
-    } else {
-        configured
+    if (!configured.isNullOrBlank()) {
+        return configured
     }
+
+    val bundled =
+        RunSettings::class.java.protectionDomain?.codeSource?.location
+            ?.let { File(it.toURI()).parentFile?.parentFile?.resolve("lib-opendc2") }
+    if (bundled != null && bundled.isDirectory) {
+        return File(bundled, "*").absolutePath
+    }
+
+    error(
+        "Could not locate OpenDC2 classpath: set -D$OPENDC2_CLASSPATH_PROPERTY"
+    )
 }
 
 private sealed interface Sampling {
