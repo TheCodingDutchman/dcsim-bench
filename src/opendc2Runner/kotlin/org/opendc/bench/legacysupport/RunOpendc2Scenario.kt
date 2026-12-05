@@ -71,7 +71,7 @@ private fun simulate(file: Path): Int {
 
     return try {
         val started = System.nanoTime()
-        runScenario(scenario, 0)
+        runScenario(scenario, scenario.initialSeed.toLong())
         val simulated = Simulated(seconds = (System.nanoTime() - started) / NANOS_PER_SECOND)
 
         Files.writeString(file.resolveSibling(SIMULATED_FILE), Json.encodeToString(Simulated.serializer(), simulated))

@@ -70,7 +70,12 @@ object OutputFiles {
 
         val staging = rows.resolve("${measurement.stem}.csv.tmp")
         Files.writeString(staging, HEADER + "\n" + row(measurement) + "\n")
-        Files.move(staging, rows.resolve("${measurement.stem}.csv"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        Files.move(
+            staging,
+            rows.resolve("${measurement.stem}.csv"),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING
+        )
     }
 
     fun doneKeys(dir: Path): Set<String> =
@@ -86,12 +91,18 @@ object OutputFiles {
 
         val staging = dir.resolve("$MEASUREMENTS_FILE.tmp")
         Files.write(staging, lines)
-        Files.move(staging, dir.resolve(MEASUREMENTS_FILE), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        Files.move(
+            staging,
+            dir.resolve(MEASUREMENTS_FILE),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING
+        )
     }
 
     fun writeSeries(
         dir: Path,
         measurement: Measurement,
+        opendc2: Boolean
     ) {
         val stem = measurement.stem
         val timeline = mutableListOf<String>()
@@ -104,9 +115,10 @@ object OutputFiles {
                 writeCsv(
                     dir.resolve("cpu/$stem.csv"),
                     "thread,group,cpu_s",
-                    threads.map { "${it.key},${threadGroupOf(it.key).name},${it.value}" },
+                    threads.map { "${it.key},${threadGroupOf(it.key, opendc2).name},${it.value}" },
                 )
             }
+
             ProcessMemory.Unsampled -> {}
         }
 
@@ -115,6 +127,7 @@ object OutputFiles {
                 timeline += recording.summary.heapAfterGc.map { "${it.tSeconds},heap_after_gc,${it.usedMb}" }
                 writeRecordingSeries(dir, stem, recording.summary)
             }
+
             RecordingReading.Absent -> {}
         }
 
@@ -130,6 +143,7 @@ object OutputFiles {
     fun rewriteFromRecordings(
         recordings: Path,
         dir: Path,
+        opendc2: Boolean
     ): Int {
         if (!Files.isDirectory(recordings)) {
             return 0
@@ -141,11 +155,12 @@ object OutputFiles {
             }
 
         return kept.count { file ->
-            when (val reading = readKeptRecording(file)) {
+            when (val reading = readKeptRecording(file, opendc2)) {
                 is RecordingReading.Read -> {
                     writeRecordingSeries(dir, file.fileName.toString().removeSuffix(RECORDING_SUFFIX), reading.summary)
                     true
                 }
+
                 RecordingReading.Absent -> false
             }
         }
@@ -168,7 +183,7 @@ object OutputFiles {
             m.point.tables.name,
             m.point.sampleFraction.cell(),
             m.point.seed.toString(),
-            if (m.point.workload.efficient) "efficient-trace" else "trace",
+            if (m.point.workload.efficient && !m.opendc2) "efficient-trace" else "trace",
             m.activeProcessors.toString(),
             m.point.collector.name,
             m.point.maxHeapMb.toString(),
@@ -196,10 +211,17 @@ object OutputFiles {
             is ProcessMemory.Sampled -> {
                 val cpu = memory.summary.cpuSeconds
                 listOf(cpu.values.sum().cell()) +
-                    listOf(ThreadGroup.SIMULATION, ThreadGroup.WRITER, ThreadGroup.GC, ThreadGroup.JIT, ThreadGroup.OTHER)
+                    listOf(
+                        ThreadGroup.SIMULATION,
+                        ThreadGroup.WRITER,
+                        ThreadGroup.GC,
+                        ThreadGroup.JIT,
+                        ThreadGroup.OTHER
+                    )
                         .map { cpu.getValue(it).cell() } +
                     memory.summary.rssPeakMb.cell()
             }
+
             ProcessMemory.Unsampled -> List(CPU_AND_RSS_CELLS) { "" }
         }
 
@@ -217,6 +239,7 @@ object OutputFiles {
                     recording.summary.gcPauseSeconds.cell(),
                     recording.summary.gcCount.toString(),
                 )
+
             RecordingReading.Absent -> List(GC_CELLS) { "" }
         }
 
@@ -231,6 +254,7 @@ object OutputFiles {
                     shares.getValue(CodeComponent.OTHER),
                 ).map { it.cell() }
             }
+
             RecordingReading.Absent -> List(JAVA_SHARE_CELLS) { "" }
         }
 
@@ -259,7 +283,10 @@ object OutputFiles {
         stem: String,
         summary: RecordingSummary,
     ) {
-        writeCsv(dir.resolve("components/$stem.csv"), "component,share", summary.componentShares.map { "${it.key.name},${it.value}" })
+        writeCsv(
+            dir.resolve("components/$stem.csv"),
+            "component,share",
+            summary.componentShares.map { "${it.key.name},${it.value}" })
 
         if (summary.histogramAtPeak.isNotEmpty()) {
             writeCsv(

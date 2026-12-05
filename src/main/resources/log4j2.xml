@@ -9,6 +9,9 @@
         <Logger name="org.apache" level="warn"/>
         <Logger name="org.apache.hadoop" level="error"/>
         <Logger name="org.opendc.simulator" level="warn"/>
+        <Logger name="org.opendc.compute" level="warn"/>
+        <Logger name="org.opendc.experiments" level="warn"/>
+        <Logger name="org.opendc.common" level="warn"/>
         <Root level="info">
             <AppenderRef ref="Console"/>
         </Root>

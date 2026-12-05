@@ -77,7 +77,7 @@ fun measure(job: MeasureJob): Int {
                     )
 
                 OutputFiles.writeRow(job.out, measurement)
-                OutputFiles.writeSeries(job.out, measurement)
+                OutputFiles.writeSeries(job.out, measurement, job.opendc2)
                 written += 1
                 logger.info { "${point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
             }
@@ -109,7 +109,8 @@ data class MeasureJob(
 )
 
 /** Named after this process, so that two commands sharing a work directory never remove each other's traces. */
-fun MeasureJob.generatedTraces(): GeneratedTraces = GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
+fun MeasureJob.generatedTraces(): GeneratedTraces =
+    GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
 
 sealed interface Inventory {
     data class Complete(val shapes: Map<String, TraceShape>) : Inventory

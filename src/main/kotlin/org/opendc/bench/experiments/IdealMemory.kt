@@ -92,11 +92,12 @@ fun searchIdealMemory(
                         increaseAfterFound = increaseAfterFound,
                         toleranceMb = toleranceMb,
                         runMain = job.runMain,
+                        opendc2 = job.opendc2,
                     )
 
                 for (measurement in measurements) {
                     OutputFiles.writeRow(job.out, measurement)
-                    OutputFiles.writeSeries(job.out, measurement)
+                    OutputFiles.writeSeries(job.out, measurement, job.opendc2)
                     written += 1
                     logger.info { "${measurement.point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
                 }
@@ -126,6 +127,7 @@ fun runReqMemProbePoint(
     toleranceMb: Int = MAX_TOLERANCE_MB,
     runMain: String = RUN_MAIN,
     env: Map<String, String> = emptyMap(),
+    opendc2: Boolean = false,
 ): List<Measurement> {
     val measurements = mutableListOf<Measurement>()
     var lowHeap = 0
@@ -146,6 +148,7 @@ fun runReqMemProbePoint(
             log = logsDir.resolve("${probe.id}-$repeat.log"),
             runMain = runMain,
             env = env,
+            opendc2 = opendc2
         )
     }
 

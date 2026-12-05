@@ -22,6 +22,16 @@
 
 package org.opendc.bench.launch
 
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.extension
+import kotlin.io.path.walk
 import org.opendc.bench.grid.Collector
 import org.opendc.bench.grid.GridPoint
 import org.opendc.bench.grid.scenario
@@ -41,15 +51,6 @@ import org.opendc.bench.run.exitReasonOf
 import org.opendc.bench.run.peakMemoryOf
 import org.opendc.bench.trace.TraceShape
 import org.opendc.sdk.model.serialization.SdkJson
-import java.io.File
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.time.Duration
-import java.time.Instant
-import java.util.concurrent.TimeUnit
-import kotlin.io.path.walk
 
 const val LOG_TAIL_LINES = 500
 const val OPENDC2_CLASSPATH_PROPERTY = "org.opendc.bench.opendc2.classpath"
@@ -99,7 +100,7 @@ fun runPoint(
                 .redirectOutput(workspace.log.toFile())
                 .also { it.environment().putAll(env) }
                 .start()
-        val sampling = Sampling.of(process.pid())
+        val sampling = Sampling.of(process.pid(), opendc2)
 
         try {
             val finished = process.waitFor(settings.timeout.toMillis(), TimeUnit.MILLISECONDS)
@@ -121,8 +122,9 @@ fun runPoint(
                     wallSeconds = wallSeconds,
                     memory = memory,
                     peak = peakReport(workspace.peakMemory),
-                    recording = readRecording(workspace.recording, workspace.recordingRepository, startedAt),
+                    recording = readRecording(workspace.recording, workspace.recordingRepository, startedAt, opendc2),
                     outputBytes = bytesUnder(workspace.outputDir),
+                    opendc2 = opendc2
                 )
 
             keep(settings.recordings, workspace.recording, measurement.stem)
@@ -210,9 +212,9 @@ private sealed interface Sampling {
     }
 
     companion object {
-        fun of(pid: Long): Sampling =
+        fun of(pid: Long, opendc2: Boolean): Sampling =
             if (Files.isDirectory(Path.of("/proc", pid.toString()))) {
-                Proc(ProcSampler.ofProcess(pid).also { it.start() })
+                Proc(ProcSampler.ofProcess(pid, opendc2).also { it.start() })
             } else {
                 None
             }
@@ -249,7 +251,8 @@ private fun peakReport(file: Path): PeakMemory =
     }
 
 private fun bytesUnder(dir: Path): Long =
-    if (Files.isDirectory(dir)) dir.walk().filter { Files.isRegularFile(it) }.sumOf { Files.size(it) } else 0L
+    if (Files.isDirectory(dir)) dir.walk().filter { Files.isRegularFile(it) && it.extension == "parquet" }
+        .sumOf { Files.size(it) } else 0L
 
 private fun keep(
     recordings: Recordings,

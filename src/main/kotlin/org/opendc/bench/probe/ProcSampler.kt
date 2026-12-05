@@ -36,6 +36,7 @@ private val GC_THREAD_PREFIXES = listOf("GC Thread", "G1 ", "VM Thread", "Concur
 
 class ProcSampler(
     private val root: Path,
+    private val opendc2: Boolean = false,
     private val periodMillis: Long = DEFAULT_PERIOD_MILLIS,
     private val ticksPerSecond: Long = CLOCK_TICKS_PER_SECOND,
 ) : AutoCloseable {
@@ -79,7 +80,7 @@ class ProcSampler(
             byThread.merge(stat.comm, stat.cpuTicks.toDouble() / ticksPerSecond, Double::plus)
         }
 
-        return ProcSummary(rss.toList(), byThread, rss.maxOfOrNull { it.rssMb } ?: 0.0)
+        return ProcSummary(rss.toList(), byThread, rss.maxOfOrNull { it.rssMb } ?: 0.0, opendc2)
     }
 
     override fun close() {
@@ -121,8 +122,9 @@ class ProcSampler(
 
         fun ofProcess(
             pid: Long,
+            opendc2: Boolean,
             periodMillis: Long = DEFAULT_PERIOD_MILLIS,
-        ): ProcSampler = ProcSampler(Path.of("/proc", pid.toString()), periodMillis)
+        ): ProcSampler = ProcSampler(Path.of("/proc", pid.toString()), opendc2, periodMillis)
     }
 }
 
@@ -133,12 +135,13 @@ data class ProcSummary(
     val rss: List<RssSample>,
     val cpuByThread: Map<String, Double>,
     val rssPeakMb: Double,
+    val opendc2: Boolean = false
 ) {
     val cpuSeconds: Map<ThreadGroup, Double>
         get() {
             val seconds = ThreadGroup.entries.associateWith { 0.0 }.toMutableMap()
             for ((comm, cpu) in cpuByThread) {
-                val group = threadGroupOf(comm)
+                val group = threadGroupOf(comm, opendc2)
                 seconds[group] = seconds.getValue(group) + cpu
             }
             return seconds
@@ -153,9 +156,10 @@ data class RssSample(
 enum class ThreadGroup { SIMULATION, WRITER, GC, JIT, OTHER }
 
 /** [comm] is the kernel's name for the thread, cut to 15 characters. */
-fun threadGroupOf(comm: String): ThreadGroup =
+fun threadGroupOf(comm: String, opendc2: Boolean): ThreadGroup =
     when {
-        comm.startsWith("ForkJoinPool-") -> ThreadGroup.SIMULATION
+        !opendc2 && comm.startsWith("ForkJoinPool-") -> ThreadGroup.SIMULATION
+        opendc2 && comm == "main" -> ThreadGroup.SIMULATION
         comm.startsWith("org.opendc") || "Parquet" in comm -> ThreadGroup.WRITER
         GC_THREAD_PREFIXES.any { comm.startsWith(it) } -> ThreadGroup.GC
         comm.startsWith("C1 Compiler") || comm.startsWith("C2 Compiler") -> ThreadGroup.JIT
