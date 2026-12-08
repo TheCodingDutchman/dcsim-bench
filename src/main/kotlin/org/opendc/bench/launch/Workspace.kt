@@ -23,8 +23,7 @@
 package org.opendc.bench.launch
 
 import mu.KotlinLogging
-import org.opendc.bench.legacysupport.convertScenarioSpecToOpendc2Experiment
-import org.opendc.bench.legacysupport.convertTopologySpecToOpendc2
+import org.opendc.bench.legacysupport.toLegacyJson
 import org.opendc.bench.run.OUTPUT_DIR
 import org.opendc.bench.run.PEAK_MEMORY_FILE
 import org.opendc.bench.run.REQUEST_FILE
@@ -63,7 +62,7 @@ fun prepareWorkspace(
     Files.createDirectories(root)
 
     val request = root.resolve(REQUEST_FILE)
-    val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString())
+    val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString(), false)
     Files.writeString(request, SdkJson.json.encodeToString(RunRequest.serializer(), body))
 
     return Workspace(
@@ -89,7 +88,7 @@ fun prepareOpenDC2Workspace(
 
     val topology = root.resolve(OPENDC2_TOPOLOGY_FILE)
     // TODO: Support carbon traces
-    Files.writeString(topology, convertTopologySpecToOpendc2(scenario.topology, null).toString())
+    Files.writeString(topology, scenario.topology.toLegacyJson(null).toString())
 
     val request = root.resolve(REQUEST_FILE)
     val outputDir = root.resolve(OUTPUT_DIR)
@@ -97,8 +96,7 @@ fun prepareOpenDC2Workspace(
     // TODO: Support failure traces
     Files.writeString(
         request,
-        convertScenarioSpecToOpendc2Experiment(
-            scenario,
+        scenario.toLegacyJson(
             outputDir.toString(),
             topology.toString(),
             tracesRoot.toString(),

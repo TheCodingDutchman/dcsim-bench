@@ -53,6 +53,7 @@ fun searchIdealMemory(
     job: MeasureJob,
     increaseAfterFound: Boolean,
     toleranceMb: Int = MAX_TOLERANCE_MB,
+    opendc2: Boolean = false
 ): Int {
     val shapes =
         when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
@@ -91,8 +92,7 @@ fun searchIdealMemory(
                         logsDir = job.out.resolve("logs"),
                         increaseAfterFound = increaseAfterFound,
                         toleranceMb = toleranceMb,
-                        runMain = job.runMain,
-                        opendc2 = job.opendc2,
+                        opendc2 = opendc2,
                     )
 
                 for (measurement in measurements) {
@@ -148,7 +148,7 @@ fun runReqMemProbePoint(
             log = logsDir.resolve("${probe.id}-$repeat.log"),
             runMain = runMain,
             env = env,
-            opendc2 = opendc2
+            opendc2 = opendc2,
         )
     }
 

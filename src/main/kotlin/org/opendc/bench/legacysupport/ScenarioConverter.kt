@@ -79,13 +79,14 @@ class ConversionException(message: String) : RuntimeException(message)
  * @param workloadTraceDirPath - the path containing the workload trace files
  * @param failureTracePath - the path to the failure trace
  */
-fun convertScenarioSpecToOpendc2Experiment(
-    scenarioSpec: ScenarioSpec,
+fun ScenarioSpec.toLegacyJson(
     outputPath: String,
     topologyFilePath: String,
     workloadTraceDirPath: String,
     failureTracePath: String?
 ): JsonObject = buildJsonObject {
+    val scenarioSpec = this@toLegacyJson
+
     put("name", scenarioSpec.name)
     put("outputFolder", outputPath)
     putJsonArray("topologies") {
@@ -253,10 +254,11 @@ fun convertScenarioSpecToOpendc2Experiment(
  * @param topologySpec - the topology specification to convert
  * @param carbonTracePath - the path to a carbon trace, if any. Path should follow OpenDC2 relative addressing
  */
-fun convertTopologySpecToOpendc2(
-    topologySpec: TopologySpec,
+fun TopologySpec.toLegacyJson(
     carbonTracePath: String?
 ): JsonObject = buildJsonObject {
+    val topologySpec = this@toLegacyJson
+
     if (!topologySpec.clusters.isNullOrEmpty())
         throw ConversionException("Cannot convert legacy topology!")
 
@@ -328,10 +330,10 @@ fun convertTopologySpecToOpendc2(
                                 }
                             }
 
-                            put("cpuPowerModel", convertPowerModelToJson(host.cpuPowerModel))
-                            put("gpuPowerModel", convertPowerModelToJson(host.gpuPowerModel))
-                            put("cpuDistributionPolicy", convertDistributionPolicyToJson(host.cpuDistribution))
-                            put("gpuDistributionPolicy", convertDistributionPolicyToJson(host.gpuDistribution))
+                            put("cpuPowerModel", host.cpuPowerModel.toLegacyJson())
+                            put("gpuPowerModel", host.gpuPowerModel.toLegacyJson())
+                            put("cpuDistributionPolicy", host.cpuDistribution.toLegacyJson())
+                            put("gpuDistributionPolicy", host.gpuDistribution.toLegacyJson())
                         }
                     }
                 }
@@ -392,7 +394,9 @@ fun convertTopologySpecToOpendc2(
     }
 }
 
-private fun convertPowerModelToJson(powerModel: PowerModelSpec): JsonObject = buildJsonObject {
+private fun PowerModelSpec.toLegacyJson(): JsonObject = buildJsonObject {
+    val powerModel = this@toLegacyJson
+
     when (powerModel) {
         is ConstantPowerModelSpec -> {
             put("modelType", "constant")
@@ -442,7 +446,9 @@ private fun convertPowerModelToJson(powerModel: PowerModelSpec): JsonObject = bu
     }
 }
 
-private fun convertDistributionPolicyToJson(distributionPolicy: DistributionPolicySpec): JsonObject = buildJsonObject {
+private fun DistributionPolicySpec.toLegacyJson(): JsonObject = buildJsonObject {
+    val distributionPolicy = this@toLegacyJson
+
     when (distributionPolicy) {
         is MaxMinFairnessPolicySpec -> {
             put("type", "MAX_MIN_FAIRNESS")

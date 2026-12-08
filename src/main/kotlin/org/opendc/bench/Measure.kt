@@ -28,6 +28,7 @@ import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.run.OPENDC2_RUN_MAIN
 import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.synthetic.GeneratedTraces
 import org.opendc.bench.trace.TraceReading
@@ -72,7 +73,7 @@ fun measure(job: MeasureJob): Int {
                         workDir = job.work.resolve(point.id),
                         settings = job.settings,
                         log = job.out.resolve("logs").resolve("${point.id}-$repeat.log"),
-                        runMain = job.runMain,
+                        runMain = if (job.opendc2) OPENDC2_RUN_MAIN else RUN_MAIN,
                         opendc2 = job.opendc2
                     )
 
@@ -104,7 +105,6 @@ data class MeasureJob(
     val work: Path = out.resolve("work"),
     val only: Set<String> = emptySet(),
     val maxPoints: Int = Int.MAX_VALUE,
-    val runMain: String = RUN_MAIN,
     val opendc2: Boolean = false,
 )
 

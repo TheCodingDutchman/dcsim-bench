@@ -32,4 +32,5 @@ import org.opendc.sdk.model.scenario.ScenarioSpec
 data class RunRequest(
     val scenario: ScenarioSpec,
     val inputs: String,
+    val opendc2: Boolean,
 )
