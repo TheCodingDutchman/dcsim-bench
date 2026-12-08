@@ -227,14 +227,13 @@ class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
         "--tolerance-mb",
         help = "stop once the heap that failed and the heap that finished are less than this many MiB apart",
     ).int().restrictTo(1..MAX_TOLERANCE_MB).default(MAX_TOLERANCE_MB)
-    private val opendc2 by option("--opendc2").flag()
 
     override fun help(context: Context): String = "Search for the minimum memory allocation for each grid point."
 
     override fun run() {
         val job = options.job()
 
-        val written = searchIdealMemory(job, increaseAfterFound, toleranceMb, opendc2)
+        val written = searchIdealMemory(job, increaseAfterFound, toleranceMb)
         echo("$written row(s) written under ${job.out}")
     }
 }
