@@ -20,12 +20,12 @@ fi
 
 (cd "$opendc_dir" && ./gradlew publishToMavenLocal)
 
-if [ -d "$opendc2_repo/.git" ]; then
-    git -C "$opendc2_repo" pull --ff-only
+if [ -d "$opendc2_dir/.git" ]; then
+    git -C "$opendc2_dir" pull --ff-only
 else
     git clone --depth 1 --branch "$opendc2_branch" "$opendc2_repo" "$opendc2_dir"
 fi
 
-(cd "$opendc2_repo" && ./gradlew publishToMavenLocal -Pversion=2.0-SNAPSHOT)
+(cd "$opendc2_dir" && ./gradlew publishToMavenLocal -Pversion=2.0-SNAPSHOT)
 
 uv sync --frozen
