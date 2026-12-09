@@ -8,3 +8,5 @@ __pycache__/
 .idea/
 site/
 .cache/
+/out/
+.direnv/

@@ -43,6 +43,7 @@ data class Measurement(
     val peak: PeakMemory,
     val recording: RecordingReading,
     val outputBytes: Long,
+    val opendc2: Boolean = false
 ) {
     val key: String get() = "${point.id}#$repeat"
 

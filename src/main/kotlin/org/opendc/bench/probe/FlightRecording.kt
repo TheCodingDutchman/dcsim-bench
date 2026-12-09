@@ -29,6 +29,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
+import org.opendc.bench.legacysupport.componentOfOpendc2
 
 private const val WRITER_THREAD_PREFIX = "org.opendc.trace.parquet."
 
@@ -57,8 +58,9 @@ fun readRecording(
     dump: Path,
     repository: Path,
     startedAt: Instant,
+    opendc2: Boolean,
 ): RecordingReading {
-    val fold = RecordingFold(startedAt)
+    val fold = RecordingFold(startedAt, opendc2)
     if (Files.isRegularFile(dump) && fold.addFile(dump)) {
         return RecordingReading.Read(fold.summary())
     }
@@ -68,8 +70,8 @@ fun readRecording(
 }
 
 /** Reads a dump that a run kept. The run's start is no longer known, so the times of the heap timeline mean nothing. */
-fun readKeptRecording(file: Path): RecordingReading {
-    val fold = RecordingFold(Instant.EPOCH)
+fun readKeptRecording(file: Path, opendc2: Boolean): RecordingReading {
+    val fold = RecordingFold(Instant.EPOCH, opendc2)
     return if (fold.addFile(file)) RecordingReading.Read(fold.summary()) else RecordingReading.Absent
 }
 
@@ -139,7 +141,7 @@ private fun chunksIn(repository: Path): List<Path> {
     }
 }
 
-private class RecordingFold(private val startedAt: Instant) {
+private class RecordingFold(private val startedAt: Instant, private val opendc2: Boolean = false) {
     private val heapAfterGc = mutableListOf<Pair<Int, HeapSample>>()
     private var gcPauseSeconds = 0.0
     private var gcCount = 0
@@ -173,15 +175,19 @@ private class RecordingFold(private val startedAt: Instant) {
                 if (event.getString("when") == "After GC") {
                     heapAfterGc += event.getInt("gcId") to heapSample(event)
                 }
+
             "jdk.GarbageCollection" -> {
                 gcCount += 1
                 gcPauseSeconds += event.getDuration("sumOfPauses").toNanos() / NANOS_PER_SECOND
             }
+
             "jdk.ExecutionSample" -> {
                 val thread = event.getThread("sampledThread")?.javaName.orEmpty()
-                val component = componentOf(thread, frames(event))
+                val component =
+                    if (opendc2) componentOfOpendc2(thread, frames(event)) else componentOf(thread, frames(event))
                 samples[component] = samples.getValue(component) + 1
             }
+
             "jdk.ObjectCountAfterGC" ->
                 histograms.getOrPut(event.getInt("gcId")) { mutableListOf() } +=
                     ClassBytes(event.getClass("objectClass").name, event.getLong("count"), event.getLong("totalSize"))

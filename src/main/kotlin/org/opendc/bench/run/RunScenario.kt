@@ -27,21 +27,13 @@ import org.opendc.sdk.model.serialization.SdkJson
 import org.opendc.sdk.runner.OpenDC
 import org.opendc.sdk.runner.provision.FileSystemResourceProvisioner
 import java.io.IOException
-import java.lang.management.ManagementFactory
-import java.lang.management.MemoryType
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.io.path.exists
-import kotlin.io.path.readLines
 import kotlin.system.exitProcess
 
 private val logger = KotlinLogging.logger {}
 
 private const val NANOS_PER_SECOND = 1e9
-private const val KB_PER_MB = 1024.0
-private const val BYTES_PER_MB = 1024.0 * 1024.0
-
-private val WHITESPACE = Regex("\\s+")
 
 fun main(args: Array<String>): Unit = exitProcess(runScenario(Path.of(args.single())))
 
@@ -90,28 +82,3 @@ private fun simulate(file: Path): Int {
     }
 }
 
-private fun writePeakMemory(file: Path) {
-    try {
-        Files.writeString(file, SdkJson.json.encodeToString(PeakMemory.serializer(), peakMemory()))
-    } catch (e: IOException) {
-        logger.warn { "Could not write the peak memory report: ${e.message}" }
-    }
-}
-
-private fun peakMemory(): PeakMemory {
-    val status = Path.of("/proc/self/status")
-    if (!status.exists()) {
-        return PeakMemory.Unmeasured
-    }
-
-    val residentKb =
-        status.readLines().firstOrNull { it.startsWith("VmHWM:") }?.split(WHITESPACE)?.getOrNull(1)?.toDoubleOrNull()
-            ?: return PeakMemory.Unmeasured
-    val liveHeap =
-        ManagementFactory
-            .getMemoryPoolMXBeans()
-            .filter { it.type == MemoryType.HEAP }
-            .sumOf { it.peakUsage?.used ?: 0L }
-
-    return PeakMemory.Measured(residentMb = residentKb / KB_PER_MB, liveHeapMb = liveHeap / BYTES_PER_MB)
-}

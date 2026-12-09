@@ -22,6 +22,8 @@
 
 package org.opendc.bench.launch
 
+import mu.KotlinLogging
+import org.opendc.bench.legacysupport.toLegacyJson
 import org.opendc.bench.run.OUTPUT_DIR
 import org.opendc.bench.run.PEAK_MEMORY_FILE
 import org.opendc.bench.run.REQUEST_FILE
@@ -32,9 +34,12 @@ import org.opendc.sdk.model.serialization.SdkJson
 import java.nio.file.Files
 import java.nio.file.Path
 
+private val logger = KotlinLogging.logger {}
+
 const val RECORDING_FILE = "recording.jfr"
 const val RECORDING_REPOSITORY_DIR = "jfr"
 const val RUN_LOG_FILE = "run.log"
+const val OPENDC2_TOPOLOGY_FILE = "topology.json"
 
 data class Workspace(
     val dir: Path,
@@ -57,13 +62,52 @@ fun prepareWorkspace(
     Files.createDirectories(root)
 
     val request = root.resolve(REQUEST_FILE)
-    val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString())
+    val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString(), false)
     Files.writeString(request, SdkJson.json.encodeToString(RunRequest.serializer(), body))
 
     return Workspace(
         dir = root,
         request = request,
         outputDir = root.resolve(OUTPUT_DIR),
+        simulated = root.resolve(SIMULATED_FILE),
+        peakMemory = root.resolve(PEAK_MEMORY_FILE),
+        recording = root.resolve(RECORDING_FILE),
+        recordingRepository = root.resolve(RECORDING_REPOSITORY_DIR),
+        log = root.resolve(RUN_LOG_FILE),
+    )
+}
+
+fun prepareOpenDC2Workspace(
+    scenario: ScenarioSpec,
+    tracesRoot: Path,
+    dir: Path,
+): Workspace {
+    val root = dir.toAbsolutePath()
+    root.toFile().deleteRecursively()
+    Files.createDirectories(root)
+
+    val topology = root.resolve(OPENDC2_TOPOLOGY_FILE)
+    // TODO: Support carbon traces
+    Files.writeString(topology, scenario.topology.toLegacyJson(null).toString())
+
+    val request = root.resolve(REQUEST_FILE)
+    val outputDir = root.resolve(OUTPUT_DIR)
+
+    // TODO: Support failure traces
+    Files.writeString(
+        request,
+        scenario.toLegacyJson(
+            outputDir.toString(),
+            topology.toString(),
+            tracesRoot.toString(),
+            null
+        ).toString()
+    )
+
+    return Workspace(
+        dir = root,
+        request = request,
+        outputDir = outputDir,
         simulated = root.resolve(SIMULATED_FILE),
         peakMemory = root.resolve(PEAK_MEMORY_FILE),
         recording = root.resolve(RECORDING_FILE),
