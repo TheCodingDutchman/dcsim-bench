@@ -47,7 +47,8 @@ In the dcsim-bench checkout on your own machine, run:
 ./gradlew das5Bundle
 ```
 
-This writes `build/distributions/dcsim-bench-das5.tar`, which is about 54 MB.
+This writes `build/distributions/dcsim-bench-das5.tar`, which is about 120 MB.
+More than half of it is the libraries of OpenDC 2, which a run with `--opendc2` needs.
 The bundle contains no traces.
 
 ## 2. Upload the bundle, the traces and the grid

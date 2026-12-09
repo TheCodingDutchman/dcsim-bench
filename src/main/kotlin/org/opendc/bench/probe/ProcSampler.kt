@@ -22,6 +22,7 @@
 
 package org.opendc.bench.probe
 
+import org.opendc.bench.run.Simulator
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,9 +35,13 @@ private val WHITESPACE = Regex("\\s+")
 
 private val GC_THREAD_PREFIXES = listOf("GC Thread", "G1 ", "VM Thread", "Concurrent", "Parallel GC")
 
+private const val OPENDC3_POOL_THREAD_PREFIX = "ForkJoinPool-"
+
+/** The kernel knows the main thread of a JVM by the name of the command that started it. */
+private const val MAIN_THREAD = "java"
+
 class ProcSampler(
     private val root: Path,
-    private val opendc2: Boolean = false,
     private val periodMillis: Long = DEFAULT_PERIOD_MILLIS,
     private val ticksPerSecond: Long = CLOCK_TICKS_PER_SECOND,
 ) : AutoCloseable {
@@ -80,7 +85,7 @@ class ProcSampler(
             byThread.merge(stat.comm, stat.cpuTicks.toDouble() / ticksPerSecond, Double::plus)
         }
 
-        return ProcSummary(rss.toList(), byThread, rss.maxOfOrNull { it.rssMb } ?: 0.0, opendc2)
+        return ProcSummary(rss.toList(), byThread, rss.maxOfOrNull { it.rssMb } ?: 0.0)
     }
 
     override fun close() {
@@ -122,9 +127,8 @@ class ProcSampler(
 
         fun ofProcess(
             pid: Long,
-            opendc2: Boolean,
             periodMillis: Long = DEFAULT_PERIOD_MILLIS,
-        ): ProcSampler = ProcSampler(Path.of("/proc", pid.toString()), opendc2, periodMillis)
+        ): ProcSampler = ProcSampler(Path.of("/proc", pid.toString()), periodMillis)
     }
 }
 
@@ -135,17 +139,15 @@ data class ProcSummary(
     val rss: List<RssSample>,
     val cpuByThread: Map<String, Double>,
     val rssPeakMb: Double,
-    val opendc2: Boolean = false
 ) {
-    val cpuSeconds: Map<ThreadGroup, Double>
-        get() {
-            val seconds = ThreadGroup.entries.associateWith { 0.0 }.toMutableMap()
-            for ((comm, cpu) in cpuByThread) {
-                val group = threadGroupOf(comm, opendc2)
-                seconds[group] = seconds.getValue(group) + cpu
-            }
-            return seconds
+    fun cpuSeconds(simulator: Simulator): Map<ThreadGroup, Double> {
+        val seconds = ThreadGroup.entries.associateWith { 0.0 }.toMutableMap()
+        for ((comm, cpu) in cpuByThread) {
+            val group = threadGroupOf(comm, simulator)
+            seconds[group] = seconds.getValue(group) + cpu
         }
+        return seconds
+    }
 }
 
 data class RssSample(
@@ -156,14 +158,23 @@ data class RssSample(
 enum class ThreadGroup { SIMULATION, WRITER, GC, JIT, OTHER }
 
 /** [comm] is the kernel's name for the thread, cut to 15 characters. */
-fun threadGroupOf(comm: String, opendc2: Boolean): ThreadGroup =
+fun threadGroupOf(
+    comm: String,
+    simulator: Simulator,
+): ThreadGroup =
     when {
-        !opendc2 && comm.startsWith("ForkJoinPool-") -> ThreadGroup.SIMULATION
-        opendc2 && comm == "main" -> ThreadGroup.SIMULATION
+        simulator.simulatesOn(comm) -> ThreadGroup.SIMULATION
         comm.startsWith("org.opendc") || "Parquet" in comm -> ThreadGroup.WRITER
         GC_THREAD_PREFIXES.any { comm.startsWith(it) } -> ThreadGroup.GC
         comm.startsWith("C1 Compiler") || comm.startsWith("C2 Compiler") -> ThreadGroup.JIT
         else -> ThreadGroup.OTHER
+    }
+
+/** OpenDC 3 simulates on a pool of one thread, and OpenDC 2 on the main thread. */
+private fun Simulator.simulatesOn(comm: String): Boolean =
+    when (this) {
+        Simulator.OPENDC3 -> comm.startsWith(OPENDC3_POOL_THREAD_PREFIX)
+        Simulator.OPENDC2 -> comm == MAIN_THREAD
     }
 
 data class ThreadStat(

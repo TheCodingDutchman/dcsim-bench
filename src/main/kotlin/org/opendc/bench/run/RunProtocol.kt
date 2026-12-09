@@ -25,9 +25,35 @@ package org.opendc.bench.run
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import mu.KotlinLogging
+import java.io.IOException
+import java.lang.management.ManagementFactory
+import java.lang.management.MemoryType
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.readLines
 
-const val RUN_MAIN = "org.opendc.bench.run.RunScenarioKt"
-const val OPENDC2_RUN_MAIN = "org.opendc.bench.legacysupport.RunOpendc2ScenarioKt"
+// The run on OpenDC 2 loads this file on a class path without the SDK, so nothing in this file may name a type of the SDK.
+
+private val logger = KotlinLogging.logger {}
+
+private const val KB_PER_MB = 1024.0
+private const val BYTES_PER_MB = 1024.0 * 1024.0
+
+private val WHITESPACE = Regex("\\s+")
+
+/**
+ * The OpenDC release that simulates a point, with the entry point of its run.
+ * The two releases share the names of their classes, so each run has a class path with one of them only.
+ */
+enum class Simulator(
+    val title: String,
+    val runMain: String,
+) {
+    OPENDC3("OpenDC 3", "org.opendc.bench.run.RunScenarioKt"),
+    OPENDC2("OpenDC 2", "org.opendc.bench.run.RunOpendc2ScenarioKt"),
+}
 
 const val REQUEST_FILE = "run.json"
 const val OUTPUT_DIR = "output"
@@ -44,7 +70,7 @@ const val EXIT_SIMULATION_ERROR = 21
 const val EXIT_ON_OUT_OF_MEMORY = "-XX:+ExitOnOutOfMemoryError"
 const val JVM_OUT_OF_MEMORY = 3
 
-/** The wall-clock seconds `simulate()` took. */
+/** The wall-clock seconds the simulation took. */
 @Serializable
 data class Simulated(val seconds: Double)
 
@@ -69,6 +95,33 @@ fun peakMemoryOf(text: String): PeakMemory =
     } catch (e: IllegalArgumentException) {
         PeakMemory.Unmeasured
     }
+
+/** Writes the peak memory of this JVM, which a run does last. */
+fun writePeakMemory(file: Path) {
+    try {
+        Files.writeString(file, Json.encodeToString(PeakMemory.serializer(), peakMemory()))
+    } catch (e: IOException) {
+        logger.warn { "Could not write the peak memory report: ${e.message}" }
+    }
+}
+
+private fun peakMemory(): PeakMemory {
+    val status = Path.of("/proc/self/status")
+    if (!status.exists()) {
+        return PeakMemory.Unmeasured
+    }
+
+    val residentKb =
+        status.readLines().firstOrNull { it.startsWith("VmHWM:") }?.split(WHITESPACE)?.getOrNull(1)?.toDoubleOrNull()
+            ?: return PeakMemory.Unmeasured
+    val liveHeap =
+        ManagementFactory
+            .getMemoryPoolMXBeans()
+            .filter { it.type == MemoryType.HEAP }
+            .sumOf { it.peakUsage?.used ?: 0L }
+
+    return PeakMemory.Measured(residentMb = residentKb / KB_PER_MB, liveHeapMb = liveHeap / BYTES_PER_MB)
+}
 
 enum class ExitReason { OK, INVALID_SPEC, SIMULATION_ERROR, OOM, UNKNOWN }
 

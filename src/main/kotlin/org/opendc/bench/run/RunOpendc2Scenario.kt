@@ -20,20 +20,14 @@
  * SOFTWARE.
  */
 
-package org.opendc.bench.legacysupport
+package org.opendc.bench.run
 
 import kotlinx.serialization.json.Json
 import mu.KotlinLogging
-import org.opendc.bench.run.EXIT_INVALID_SPEC
-import org.opendc.bench.run.EXIT_OK
-import org.opendc.bench.run.EXIT_SIMULATION_ERROR
-import org.opendc.bench.run.PEAK_MEMORY_FILE
-import org.opendc.bench.run.SIMULATED_FILE
-import org.opendc.bench.run.Simulated
-import org.opendc.bench.run.writePeakMemory
 import org.opendc.experiments.base.experiment.getScenarios
 import org.opendc.experiments.base.runner.runScenario
 import org.opendc.experiments.base.runner.setupOutputFolderStructure
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
@@ -42,39 +36,41 @@ private val logger = KotlinLogging.logger {}
 
 private const val NANOS_PER_SECOND = 1e9
 
-fun main(args: Array<String>): Unit = exitProcess(runSimulation(Path.of(args.single())))
+/** The run on OpenDC 2. Its request is an experiment file of OpenDC 2 that holds one scenario. */
+fun main(args: Array<String>) {
+    val experiment = Path.of(args.single())
 
-fun runSimulation(file: Path): Int {
-    val code = simulate(file)
-    writePeakMemory(file.resolveSibling(PEAK_MEMORY_FILE))
-    return code
+    val code = simulate(experiment)
+    writePeakMemory(experiment.resolveSibling(PEAK_MEMORY_FILE))
+    exitProcess(code)
 }
 
-private fun simulate(file: Path): Int {
-    logger.info { "Starting simulation for ${file.fileName}" }
-
+private fun simulate(experiment: Path): Int {
     val scenarios =
         try {
-            getScenarios(file.toFile())
-        } catch (e: Throwable) {
-            logger.error(e) { "Failed to read scenarios" }
+            getScenarios(experiment.toFile())
+        } catch (e: IOException) {
+            logger.error(e) { "The experiment at $experiment could not be read" }
+            return EXIT_INVALID_SPEC
+        } catch (e: IllegalArgumentException) {
+            logger.error(e) { "The experiment at $experiment could not be decoded" }
             return EXIT_INVALID_SPEC
         }
 
-    if (scenarios.size != 1) {
-        logger.error { "Scenario file does not contain exactly 1 scenario" }
+    val scenario = scenarios.singleOrNull()
+    if (scenario == null) {
+        logger.error { "The experiment at $experiment holds ${scenarios.size} scenarios, and a run simulates one" }
         return EXIT_INVALID_SPEC
     }
-    val scenario = scenarios.first()
-
-    setupOutputFolderStructure(scenario.outputFolder)
 
     return try {
+        setupOutputFolderStructure(scenario.outputFolder)
+
         val started = System.nanoTime()
         runScenario(scenario, scenario.initialSeed.toLong())
         val simulated = Simulated(seconds = (System.nanoTime() - started) / NANOS_PER_SECOND)
 
-        Files.writeString(file.resolveSibling(SIMULATED_FILE), Json.encodeToString(Simulated.serializer(), simulated))
+        Files.writeString(experiment.resolveSibling(SIMULATED_FILE), Json.encodeToString(Simulated.serializer(), simulated))
         EXIT_OK
     } catch (e: Throwable) {
         logger.error(e) { "The simulation failed" }

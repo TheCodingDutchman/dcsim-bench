@@ -122,7 +122,7 @@ uv run dcsim-bench-plots <output directory> <figures directory>
 1. Put each trace in a directory of its own.
    A trace consists of two files, `tasks.parquet` and `fragments.parquet`.
    The column `mem_capacity` of the tasks table holds the memory of each task in MiB.
-   Traces made for older versions of OpenDC hold it in KB, so convert those first.
+   Traces made for older versions of OpenDC hold it in kB, so convert those first.
    Otherwise each task asks for about a thousand times its memory, and OpenDC drops every task that fits no host.
 2. Check that dcsim-bench can read the traces:
 

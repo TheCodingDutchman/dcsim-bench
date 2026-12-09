@@ -4,11 +4,6 @@
         "dockerfile": "Dockerfile"
     },
     "remoteUser": "vscode",
-    "containerUser": "vscode",
-    "updateRemoteUserUID": false,
-    "runArgs": [
-        "--userns=keep-id:uid=1000,gid=1000"
-    ],
     "mounts": [
         "source=dcsim-bench-gradle,target=/home/vscode/.gradle,type=volume",
         "source=dcsim-bench-m2,target=/home/vscode/.m2,type=volume"

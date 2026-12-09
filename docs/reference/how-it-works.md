@@ -4,6 +4,9 @@ This page describes what `measure` does for each run.
 You do not need it to use dcsim-bench.
 It helps when you want to understand a result in detail or change the code.
 
+The page describes a run on OpenDC 3.
+[Measure OpenDC 2](../opendc2.md#how-it-works) lists what differs for a run on OpenDC 2.
+
 ## Two programs
 
 A measurement involves two programs.

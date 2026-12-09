@@ -10,20 +10,28 @@ This page takes you from a new clone to a working build.
 - [uv](https://docs.astral.sh/uv/), to plot the results. uv installs the right Python version
   for you.
 - An OpenDC checkout that contains the SDK modules `opendc-sdk-model` and `opendc-sdk-runner`.
+- A checkout of OpenDC 2, the release of OpenDC before the current one, which dcsim-bench can
+  [measure as well](opendc2.md).
 
 ## Use the devcontainer instead
 
-The repository comes with a devcontainer: a Docker container that has JDK 21, uv and the OpenDC
-SDK.
+The repository comes with a devcontainer: a Docker container that has JDK 21, uv, the OpenDC
+SDK and OpenDC 2.
 With it, you need only Docker and an editor that supports devcontainers, such as Visual Studio
 Code.
 Open the repository in the container, and continue at [Build and test](#build-and-test).
 
+The repository holds two configurations, and your editor asks which one to open.
+Choose `dcsim-bench` with Docker.
+Choose `dcsim-bench (Podman)`, the file `.devcontainer/podman/devcontainer.json`, with Podman.
+
 When the container is created, it clones the `master` branch of
 [Stefan9110/OpenDCS](https://github.com/Stefan9110/OpenDCS) to `~/opendc` and publishes the SDK
 from there.
+It does the same for OpenDC 2, from the `OpenDC2-maintenance` branch of
+<https://git.denerds.eu/distsys/opendc> in `~/opendc2`.
 This takes a few minutes.
-To publish the latest `master` later, run `.devcontainer/post-create.sh` again.
+To publish the latest state of both branches later, run `.devcontainer/post-create.sh` again.
 To measure a change of your own to OpenDC, make it in `~/opendc` and run
 `./gradlew publishToMavenLocal` there.
 
@@ -33,6 +41,15 @@ Gradle's caches and the local Maven repository are kept in two Docker volumes,
 `dcsim-bench-gradle` and `dcsim-bench-m2`, so a new container does not download them again.
 The `dcsim-bench` command is already on the `PATH` in the container, once you have run
 `./gradlew installDist`.
+
+## Use the Nix shell for the JDK
+
+The repository holds a Nix flake.
+`nix develop` opens a shell with JDK 21.
+With direnv, the file `.envrc` opens that shell when you enter the folder.
+
+The shell holds nothing else that dcsim-bench needs.
+Install uv yourself, and publish the SDK and OpenDC 2 as the next two sections describe.
 
 ## Publish the OpenDC SDK
 
@@ -50,6 +67,23 @@ Repeat the step whenever you change OpenDC and want to measure the change.
 dcsim-bench builds against OpenDC version `3.0-SNAPSHOT`, which is set in `gradle.properties`.
 To build against another version that you published, add `-PopendcVersion=<version>` to a Gradle
 command.
+
+## Publish OpenDC 2
+
+dcsim-bench can also measure OpenDC 2, the release of OpenDC before the current one.
+The build takes OpenDC 2 from your local Maven repository too, even if you never measure it.
+OpenDC 2 is the `OpenDC2-maintenance` branch of <https://git.denerds.eu/distsys/opendc>.
+In a checkout of that branch, run:
+
+```bash
+./gradlew publishToMavenLocal -Pversion=2.0-SNAPSHOT
+```
+
+OpenDC 2 and the current release give their modules the same names, so the version is what
+keeps them apart in the repository.
+dcsim-bench builds against the version `2.0-SNAPSHOT` of OpenDC 2.
+To build against another version that you published, add `-Popendc2Version=<version>` to a
+Gradle command.
 
 ## Build and test
 

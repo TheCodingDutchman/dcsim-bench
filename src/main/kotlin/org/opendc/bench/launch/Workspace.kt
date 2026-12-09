@@ -22,24 +22,25 @@
 
 package org.opendc.bench.launch
 
-import mu.KotlinLogging
-import org.opendc.bench.legacysupport.toLegacyJson
+import org.opendc.bench.opendc2.toOpendc2Experiment
+import org.opendc.bench.opendc2.toOpendc2Topology
+import org.opendc.bench.opendc2.writeOpendc2Trace
 import org.opendc.bench.run.OUTPUT_DIR
 import org.opendc.bench.run.PEAK_MEMORY_FILE
 import org.opendc.bench.run.REQUEST_FILE
 import org.opendc.bench.run.RunRequest
 import org.opendc.bench.run.SIMULATED_FILE
+import org.opendc.bench.run.Simulator
 import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
 import java.nio.file.Files
 import java.nio.file.Path
 
-private val logger = KotlinLogging.logger {}
-
 const val RECORDING_FILE = "recording.jfr"
 const val RECORDING_REPOSITORY_DIR = "jfr"
 const val RUN_LOG_FILE = "run.log"
 const val OPENDC2_TOPOLOGY_FILE = "topology.json"
+const val OPENDC2_TRACE_DIR = "trace"
 
 data class Workspace(
     val dir: Path,
@@ -52,66 +53,48 @@ data class Workspace(
     val log: Path,
 )
 
+/**
+ * Clears [dir] and writes the request of the run into it.
+ * A run on OpenDC 3 reads the scenario as it is.
+ * OpenDC 2 reads an experiment file of its own, which names a topology file and a trace in the unit of OpenDC 2.
+ */
 fun prepareWorkspace(
     scenario: ScenarioSpec,
     tracesRoot: Path,
     dir: Path,
+    simulator: Simulator,
 ): Workspace {
     val root = dir.toAbsolutePath()
     root.toFile().deleteRecursively()
     Files.createDirectories(root)
 
-    val request = root.resolve(REQUEST_FILE)
-    val body = RunRequest(scenario = scenario, inputs = tracesRoot.toAbsolutePath().normalize().toString(), false)
-    Files.writeString(request, SdkJson.json.encodeToString(RunRequest.serializer(), body))
+    val workspace =
+        Workspace(
+            dir = root,
+            request = root.resolve(REQUEST_FILE),
+            outputDir = root.resolve(OUTPUT_DIR),
+            simulated = root.resolve(SIMULATED_FILE),
+            peakMemory = root.resolve(PEAK_MEMORY_FILE),
+            recording = root.resolve(RECORDING_FILE),
+            recordingRepository = root.resolve(RECORDING_REPOSITORY_DIR),
+            log = root.resolve(RUN_LOG_FILE),
+        )
+    val inputs = tracesRoot.toAbsolutePath().normalize()
 
-    return Workspace(
-        dir = root,
-        request = request,
-        outputDir = root.resolve(OUTPUT_DIR),
-        simulated = root.resolve(SIMULATED_FILE),
-        peakMemory = root.resolve(PEAK_MEMORY_FILE),
-        recording = root.resolve(RECORDING_FILE),
-        recordingRepository = root.resolve(RECORDING_REPOSITORY_DIR),
-        log = root.resolve(RUN_LOG_FILE),
-    )
-}
+    when (simulator) {
+        Simulator.OPENDC3 -> {
+            val body = RunRequest(scenario = scenario, inputs = inputs.toString())
+            Files.writeString(workspace.request, SdkJson.json.encodeToString(RunRequest.serializer(), body))
+        }
+        Simulator.OPENDC2 -> {
+            val topology = root.resolve(OPENDC2_TOPOLOGY_FILE)
+            val trace = root.resolve(OPENDC2_TRACE_DIR)
 
-fun prepareOpenDC2Workspace(
-    scenario: ScenarioSpec,
-    tracesRoot: Path,
-    dir: Path,
-): Workspace {
-    val root = dir.toAbsolutePath()
-    root.toFile().deleteRecursively()
-    Files.createDirectories(root)
+            Files.writeString(topology, scenario.topology.toOpendc2Topology().toString())
+            writeOpendc2Trace(scenario.workload, inputs, trace)
+            Files.writeString(workspace.request, scenario.toOpendc2Experiment(topology, trace, workspace.outputDir).toString())
+        }
+    }
 
-    val topology = root.resolve(OPENDC2_TOPOLOGY_FILE)
-    // TODO: Support carbon traces
-    Files.writeString(topology, scenario.topology.toLegacyJson(null).toString())
-
-    val request = root.resolve(REQUEST_FILE)
-    val outputDir = root.resolve(OUTPUT_DIR)
-
-    // TODO: Support failure traces
-    Files.writeString(
-        request,
-        scenario.toLegacyJson(
-            outputDir.toString(),
-            topology.toString(),
-            tracesRoot.toString(),
-            null
-        ).toString()
-    )
-
-    return Workspace(
-        dir = root,
-        request = request,
-        outputDir = outputDir,
-        simulated = root.resolve(SIMULATED_FILE),
-        peakMemory = root.resolve(PEAK_MEMORY_FILE),
-        recording = root.resolve(RECORDING_FILE),
-        recordingRepository = root.resolve(RECORDING_REPOSITORY_DIR),
-        log = root.resolve(RUN_LOG_FILE),
-    )
+    return workspace
 }

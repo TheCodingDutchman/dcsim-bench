@@ -19,6 +19,7 @@ Every file of a run has that name.
 | `histogram/<run>.csv` | The classes that filled the heap. Written only with `--histogram`. |
 | `logs/<run>.log` | The console output of the run. |
 | `recordings/<run>.jfr` | The Java Flight Recorder file of the run. Written only with `--keep-recordings`. |
+| `simulator.txt` | The release of OpenDC that simulated the runs: `OPENDC3` or `OPENDC2`. |
 
 dcsim-bench first writes the row of a run to its own file in `rows/`.
 It builds `measurements.csv` from these files each time `measure` ends.
@@ -27,6 +28,11 @@ the same time.
 
 A run that has a file in `rows/` counts as done, and `measure` skips it.
 To measure a run again, delete its file in `rows/`.
+
+A row does not say which release of OpenDC simulated its run.
+An output directory therefore takes the runs of one release, which `simulator.txt` names.
+`measure` stops when the directory belongs to the other release.
+[Measure OpenDC 2](../opendc2.md) describes the two releases.
 
 ### Results of an older version
 

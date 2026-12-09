@@ -1,0 +1,47 @@
+// Rootless Podman needs the three settings from containerUser to runArgs, so that the user of the host owns
+// the repository folder inside the container. Docker rejects the argument, so they are not in ../devcontainer.json.
+// Keep everything else equal to that file.
+{
+    "name": "dcsim-bench (Podman)",
+    "build": {
+        "dockerfile": "../Dockerfile"
+    },
+    "remoteUser": "vscode",
+    "containerUser": "vscode",
+    "updateRemoteUserUID": false,
+    "runArgs": [
+        "--userns=keep-id:uid=1000,gid=1000"
+    ],
+    "mounts": [
+        "source=dcsim-bench-gradle,target=/home/vscode/.gradle,type=volume",
+        "source=dcsim-bench-m2,target=/home/vscode/.m2,type=volume"
+    ],
+    "containerEnv": {
+        "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv"
+    },
+    "remoteEnv": {
+        "PATH": "${containerEnv:PATH}:${containerWorkspaceFolder}/build/install/dcsim-bench/bin"
+    },
+    "postCreateCommand": ".devcontainer/post-create.sh",
+    "forwardPorts": [
+        8000
+    ],
+    "portsAttributes": {
+        "8000": {
+            "label": "Documentation preview"
+        }
+    },
+    "customizations": {
+        "jetbrains": {
+            "backend": "IntelliJ"
+        },
+        "vscode": {
+            "extensions": [
+                "editorconfig.editorconfig",
+                "fwcd.kotlin",
+                "ms-python.python",
+                "vscjava.vscode-gradle"
+            ]
+        }
+    }
+}

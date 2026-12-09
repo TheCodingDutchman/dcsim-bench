@@ -24,14 +24,15 @@ package org.opendc.bench.probe
 
 import jdk.jfr.consumer.RecordedEvent
 import jdk.jfr.consumer.RecordingFile
+import org.opendc.bench.run.Simulator
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
-import org.opendc.bench.legacysupport.componentOfOpendc2
 
-private const val WRITER_THREAD_PREFIX = "org.opendc.trace.parquet."
+private const val OPENDC3_WRITER_THREAD_PREFIX = "org.opendc.trace.parquet."
+private const val OPENDC2_WRITER_THREAD_PREFIX = "org.opendc.trace.util.parquet."
 
 /**
  * The JVM options that record into [dump] with the JDK's `profile` settings.
@@ -58,9 +59,9 @@ fun readRecording(
     dump: Path,
     repository: Path,
     startedAt: Instant,
-    opendc2: Boolean,
+    simulator: Simulator,
 ): RecordingReading {
-    val fold = RecordingFold(startedAt, opendc2)
+    val fold = RecordingFold(startedAt, simulator)
     if (Files.isRegularFile(dump) && fold.addFile(dump)) {
         return RecordingReading.Read(fold.summary())
     }
@@ -70,8 +71,11 @@ fun readRecording(
 }
 
 /** Reads a dump that a run kept. The run's start is no longer known, so the times of the heap timeline mean nothing. */
-fun readKeptRecording(file: Path, opendc2: Boolean): RecordingReading {
-    val fold = RecordingFold(Instant.EPOCH, opendc2)
+fun readKeptRecording(
+    file: Path,
+    simulator: Simulator,
+): RecordingReading {
+    val fold = RecordingFold(Instant.EPOCH, simulator)
     return if (fold.addFile(file)) RecordingReading.Read(fold.summary()) else RecordingReading.Absent
 }
 
@@ -112,14 +116,26 @@ enum class CodeComponent { LOADING, SIMULATING, COLLECTING, WRITING, OTHER }
 fun componentOf(
     thread: String,
     frames: List<String>,
+    simulator: Simulator,
 ): CodeComponent =
-    if (thread.startsWith(WRITER_THREAD_PREFIX)) {
-        CodeComponent.WRITING
-    } else {
-        frames.map(::componentOfFrame).firstOrNull { it != CodeComponent.OTHER } ?: CodeComponent.OTHER
+    when (simulator) {
+        Simulator.OPENDC3 -> componentOf(thread, frames, OPENDC3_WRITER_THREAD_PREFIX, ::componentOfOpendc3Frame)
+        Simulator.OPENDC2 -> componentOf(thread, frames, OPENDC2_WRITER_THREAD_PREFIX, ::componentOfOpendc2Frame)
     }
 
-private fun componentOfFrame(frame: String): CodeComponent =
+private fun componentOf(
+    thread: String,
+    frames: List<String>,
+    writerThreadPrefix: String,
+    componentOfFrame: (String) -> CodeComponent,
+): CodeComponent =
+    if (thread.startsWith(writerThreadPrefix)) {
+        CodeComponent.WRITING
+    } else {
+        frames.map(componentOfFrame).firstOrNull { it != CodeComponent.OTHER } ?: CodeComponent.OTHER
+    }
+
+private fun componentOfOpendc3Frame(frame: String): CodeComponent =
     when {
         frame.startsWith("org.opendc.sdk.runner.telemetry.parquet.") -> CodeComponent.WRITING
         frame.startsWith("org.opendc.sdk.runner.telemetry.sink.ParquetSink") -> CodeComponent.WRITING
@@ -132,6 +148,24 @@ private fun componentOfFrame(frame: String): CodeComponent =
         else -> CodeComponent.OTHER
     }
 
+private fun componentOfOpendc2Frame(frame: String): CodeComponent =
+    when {
+        frame.startsWith("org.opendc.compute.simulator.telemetry.parquet.") -> CodeComponent.WRITING
+        frame.startsWith("org.opendc.compute.simulator.telemetry.") -> CodeComponent.COLLECTING
+        frame.startsWith("org.opendc.trace.util.parquet.exporter.") -> CodeComponent.WRITING
+        frame.startsWith("org.opendc.trace.") && "Writer" in frame -> CodeComponent.WRITING
+        frame.startsWith("org.opendc.trace.") -> CodeComponent.LOADING
+        frame.startsWith("org.opendc.compute.workload.") -> CodeComponent.LOADING
+        frame.startsWith("org.opendc.compute.topology.") -> CodeComponent.LOADING
+        frame.startsWith("org.opendc.compute.carbon.") -> CodeComponent.LOADING
+        frame.startsWith("org.opendc.experiments.base.experiment.") -> CodeComponent.LOADING
+        frame.startsWith("org.opendc.simulator.") -> CodeComponent.SIMULATING
+        frame.startsWith("org.opendc.compute.simulator.") -> CodeComponent.SIMULATING
+        frame.startsWith("org.opendc.compute.failure.") -> CodeComponent.SIMULATING
+        frame.startsWith("org.opendc.experiments.base.runner.") -> CodeComponent.SIMULATING
+        else -> CodeComponent.OTHER
+    }
+
 private fun chunksIn(repository: Path): List<Path> {
     if (!Files.isDirectory(repository)) {
         return emptyList()
@@ -141,7 +175,10 @@ private fun chunksIn(repository: Path): List<Path> {
     }
 }
 
-private class RecordingFold(private val startedAt: Instant, private val opendc2: Boolean = false) {
+private class RecordingFold(
+    private val startedAt: Instant,
+    private val simulator: Simulator,
+) {
     private val heapAfterGc = mutableListOf<Pair<Int, HeapSample>>()
     private var gcPauseSeconds = 0.0
     private var gcCount = 0
@@ -175,19 +212,15 @@ private class RecordingFold(private val startedAt: Instant, private val opendc2:
                 if (event.getString("when") == "After GC") {
                     heapAfterGc += event.getInt("gcId") to heapSample(event)
                 }
-
             "jdk.GarbageCollection" -> {
                 gcCount += 1
                 gcPauseSeconds += event.getDuration("sumOfPauses").toNanos() / NANOS_PER_SECOND
             }
-
             "jdk.ExecutionSample" -> {
                 val thread = event.getThread("sampledThread")?.javaName.orEmpty()
-                val component =
-                    if (opendc2) componentOfOpendc2(thread, frames(event)) else componentOf(thread, frames(event))
+                val component = componentOf(thread, frames(event), simulator)
                 samples[component] = samples.getValue(component) + 1
             }
-
             "jdk.ObjectCountAfterGC" ->
                 histograms.getOrPut(event.getInt("gcId")) { mutableListOf() } +=
                     ClassBytes(event.getClass("objectClass").name, event.getLong("count"), event.getLong("totalSize"))

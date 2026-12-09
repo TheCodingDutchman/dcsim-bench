@@ -14,6 +14,7 @@ nav = [
     { "Run locally" = "run-locally.md" },
     { "Run on DAS-5" = "das5.md" },
     { "Run on an OpenDC server" = "dispatch.md" },
+    { "Measure OpenDC 2" = "opendc2.md" },
   ] },
   { "Reference" = [
     { "Grid file" = "reference/grid.md" },

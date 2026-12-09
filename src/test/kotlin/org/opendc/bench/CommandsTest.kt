@@ -31,8 +31,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Grid
+import org.opendc.bench.grid.GridPolicy
 import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.grid.TableSet
+import org.opendc.sdk.model.scheduler.FilterAllocationPolicySpec
+import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -124,6 +127,72 @@ class CommandsTest {
     }
 
     @Test
+    fun `an entry that cannot be passed on to OpenDC 2 ends a measurement on OpenDC 2 with its key and name`() {
+        val policies = listOf(GridPolicy("mem", PrefabAllocationPolicySpec()), GridPolicy("filters", FilterAllocationPolicySpec()))
+
+        val result = measure(file(grid.copy(allocationPolicies = policies)), "--opendc2")
+
+        assertEquals(1, result.statusCode)
+        assertTrue("allocationPolicies 'filters': only a prefab scheduler is passed on to OpenDC 2" in result.stderr, result.stderr)
+        assertFalse("Exception" in result.stderr, result.stderr)
+        assertNothingMeasured()
+    }
+
+    @Test
+    fun `a measurement on OpenDC 2 without the libraries of OpenDC 2 ends before anything runs`() {
+        val property = "org.opendc.bench.opendc2.classpath"
+        val classpath = System.clearProperty(property)
+
+        try {
+            val result = measure(file(grid), "--opendc2")
+
+            assertEquals(1, result.statusCode)
+            assertTrue("The libraries of OpenDC 2 are not at" in result.stderr, result.stderr)
+            assertFalse("Exception" in result.stderr, result.stderr)
+            assertNothingMeasured()
+        } finally {
+            System.setProperty(property, classpath)
+        }
+    }
+
+    @Test
+    fun `an output directory for runs on OpenDC 3 takes no runs on OpenDC 2`() {
+        val out = outputDirectoryMarked("OPENDC3")
+
+        val result = measure(file(grid), "--opendc2")
+
+        assertEquals(1, result.statusCode)
+        assertTrue("for runs on OpenDC 3" in result.stderr && "leave out --opendc2" in result.stderr, result.stderr)
+        assertFalse("Exception" in result.stderr, result.stderr)
+        assertFalse(Files.exists(out.resolve("rows")), "nothing may run")
+    }
+
+    @Test
+    fun `a mark that names no simulator ends a measurement with the file and what it may hold`() {
+        val out = outputDirectoryMarked("opendc-2")
+
+        val result = measure(file(grid), "--opendc2")
+
+        assertEquals(1, result.statusCode)
+        assertTrue("simulator.txt holds 'opendc-2'" in result.stderr && "OPENDC3 or OPENDC2" in result.stderr, result.stderr)
+        assertFalse("Exception" in result.stderr, result.stderr)
+        assertFalse(Files.exists(out.resolve("rows")), "nothing may run")
+    }
+
+    @Test
+    fun `recordings are read as runs on the simulator of their output directory, or not at all`() {
+        val out = outputDirectoryMarked("OPENDC2")
+        val kept = Files.createDirectories(out.resolve("recordings"))
+
+        val asOpendc3 = recordings(kept, out)
+        val asOpendc2 = recordings(kept, out, "--opendc2")
+
+        assertEquals(1, asOpendc3.statusCode)
+        assertTrue("for runs on OpenDC 2" in asOpendc3.stderr && "add --opendc2" in asOpendc3.stderr, asOpendc3.stderr)
+        assertEquals(0, asOpendc2.statusCode, asOpendc2.stderr)
+    }
+
+    @Test
     fun `a file that is not a grid ends the plan with the reason`() {
         val result = plan(file("""{ "traces": [] }"""))
 
@@ -159,6 +228,18 @@ class CommandsTest {
         vararg more: String,
     ): CliktCommandTestResult =
         MeasureCommand().test("--grid", gridFile, "--traces", Fixtures.TRACES.toString(), "--out", dir.resolve("out").toString(), *more)
+
+    private fun recordings(
+        kept: Path,
+        out: Path,
+        vararg more: String,
+    ): CliktCommandTestResult = RecordingsCommand().test(kept.toString(), "--out", out.toString(), *more)
+
+    private fun outputDirectoryMarked(simulator: String): Path {
+        val out = Files.createDirectories(dir.resolve("out"))
+        Files.writeString(out.resolve("simulator.txt"), simulator)
+        return out
+    }
 
     private fun assertNothingMeasured() = assertFalse(Files.exists(dir.resolve("out")), "nothing may run")
 }

@@ -28,8 +28,6 @@ import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
 import org.opendc.bench.report.OutputFiles
-import org.opendc.bench.run.OPENDC2_RUN_MAIN
-import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.synthetic.GeneratedTraces
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
@@ -45,6 +43,7 @@ fun measure(job: MeasureJob): Int {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
+    OutputFiles.claim(job.out, job.settings.simulator)
     val done = OutputFiles.doneKeys(job.out)
     var written = 0
 
@@ -73,12 +72,11 @@ fun measure(job: MeasureJob): Int {
                         workDir = job.work.resolve(point.id),
                         settings = job.settings,
                         log = job.out.resolve("logs").resolve("${point.id}-$repeat.log"),
-                        runMain = if (job.opendc2) OPENDC2_RUN_MAIN else RUN_MAIN,
-                        opendc2 = job.opendc2
+                        runMain = job.runMain,
                     )
 
                 OutputFiles.writeRow(job.out, measurement)
-                OutputFiles.writeSeries(job.out, measurement, job.opendc2)
+                OutputFiles.writeSeries(job.out, measurement)
                 written += 1
                 logger.info { "${point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
             }
@@ -105,12 +103,11 @@ data class MeasureJob(
     val work: Path = out.resolve("work"),
     val only: Set<String> = emptySet(),
     val maxPoints: Int = Int.MAX_VALUE,
-    val opendc2: Boolean = false,
+    val runMain: String = settings.simulator.runMain,
 )
 
 /** Named after this process, so that two commands sharing a work directory never remove each other's traces. */
-fun MeasureJob.generatedTraces(): GeneratedTraces =
-    GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
+fun MeasureJob.generatedTraces(): GeneratedTraces = GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
 
 sealed interface Inventory {
     data class Complete(val shapes: Map<String, TraceShape>) : Inventory

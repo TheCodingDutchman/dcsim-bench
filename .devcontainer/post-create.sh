@@ -1,31 +1,25 @@
 #!/usr/bin/env bash
-# Publishes the OpenDC SDK to the container's Maven local, where the build looks for it,
+# Publishes the OpenDC SDK and OpenDC 2 to the container's Maven local, where the build looks for them,
 # and installs the plotting package's Python environment.
-# Run it again to publish the latest OpenDC master.
+# Run it again to publish the latest state of both branches.
 set -euo pipefail
 
-opendc_repo=https://github.com/Stefan9110/OpenDCS.git
-opendc_branch=master
-opendc_dir="$HOME/opendc"
+# Clones one branch of an OpenDC repository, or updates the clone, and publishes it.
+# Arguments after the directory go to Gradle.
+publish() {
+    local repo=$1 branch=$2 dir=$3
+    shift 3
 
-opendc2_repo=https://git.denerds.eu/distsys/opendc.git
-opendc2_branch=OpenDC2-maintenance
-opendc2_dir="$HOME/opendc2"
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" pull --ff-only
+    else
+        git clone --depth 1 --branch "$branch" "$repo" "$dir"
+    fi
 
-if [ -d "$opendc_dir/.git" ]; then
-    git -C "$opendc_dir" pull --ff-only
-else
-    git clone --depth 1 --branch "$opendc_branch" "$opendc_repo" "$opendc_dir"
-fi
+    (cd "$dir" && ./gradlew publishToMavenLocal "$@")
+}
 
-(cd "$opendc_dir" && ./gradlew publishToMavenLocal)
-
-if [ -d "$opendc2_dir/.git" ]; then
-    git -C "$opendc2_dir" pull --ff-only
-else
-    git clone --depth 1 --branch "$opendc2_branch" "$opendc2_repo" "$opendc2_dir"
-fi
-
-(cd "$opendc2_dir" && ./gradlew publishToMavenLocal -Pversion=2.0-SNAPSHOT)
+publish https://github.com/Stefan9110/OpenDCS.git master "$HOME/opendc"
+publish https://git.denerds.eu/distsys/opendc.git OpenDC2-maintenance "$HOME/opendc2" -Pversion=2.0-SNAPSHOT
 
 uv sync --frozen

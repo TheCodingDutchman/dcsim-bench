@@ -1,5 +1,5 @@
 {
-  description = "OpenDC";
+  description = "dcsim-bench";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -10,13 +10,7 @@
     nixpkgs,
   }: let
     system = "x86_64-linux";
-
-    pkgs = import nixpkgs {
-      inherit system;
-      config = {
-        allowUnfree = true;
-      };
-    };
+    pkgs = nixpkgs.legacyPackages.${system};
   in {
     devShells.${system}.default = pkgs.mkShell {
       buildInputs = with pkgs; [
@@ -24,7 +18,6 @@
       ];
 
       JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
-      pnpm_config_pm_on_fail = "ignore";
     };
   };
 }
