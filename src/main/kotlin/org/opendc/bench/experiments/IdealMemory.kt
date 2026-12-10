@@ -23,19 +23,17 @@
 package org.opendc.bench.experiments
 
 import mu.KotlinLogging
-import org.opendc.bench.Inventory
 import org.opendc.bench.MeasureJob
-import org.opendc.bench.describe
 import org.opendc.bench.generatedTraces
 import org.opendc.bench.grid.GridPoint
 import org.opendc.bench.grid.shippedPrediction
-import org.opendc.bench.inventory
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.runPoint
 import org.opendc.bench.report.Measurement
 import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.report.RunEnd
 import org.opendc.bench.run.ExitReason
+import org.opendc.bench.shapesOf
 import org.opendc.bench.trace.TraceShape
 import java.nio.file.Path
 
@@ -53,11 +51,7 @@ fun searchIdealMemory(
     increaseAfterFound: Boolean,
     toleranceMb: Int = MAX_TOLERANCE_MB,
 ): Int {
-    val shapes =
-        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
-            is Inventory.Complete -> inventory.shapes
-            is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
-        }
+    val shapes = shapesOf(job.grid.pointWorkloads(), job.tracesRoot)
     OutputFiles.claim(job.out, job.settings.simulator)
     val done = OutputFiles.doneKeys(job.out)
     var written = 0

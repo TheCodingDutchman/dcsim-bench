@@ -60,6 +60,14 @@ fun readGrid(file: Path): GridReading {
     return if (problems.isEmpty()) GridReading.Read(grid) else GridReading.Rejected(problems)
 }
 
+/** @throws IllegalArgumentException naming every problem of [file] when it is not a grid that can be measured. */
+fun readUsableGrid(file: Path): Grid =
+    when (val reading = readGrid(file)) {
+        is GridReading.Read -> reading.grid
+        is GridReading.Rejected ->
+            throw IllegalArgumentException("$file is not a grid that can be measured:\n" + reading.problems.joinToString("\n") { "  $it" })
+    }
+
 private fun oneLine(e: RuntimeException): String {
     val lines = e.message?.lines() ?: return e.javaClass.simpleName
     val spec = lines.getOrNull(1)?.removePrefix("JSON input: ")

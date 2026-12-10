@@ -46,24 +46,22 @@ import org.opendc.bench.experiments.MAX_TOLERANCE_MB
 import org.opendc.bench.experiments.dispatch.ApiFailure
 import org.opendc.bench.experiments.dispatch.Credentials
 import org.opendc.bench.experiments.dispatch.DispatchJob
+import org.opendc.bench.experiments.dispatch.DispatchRecords
 import org.opendc.bench.experiments.dispatch.OpendcApi
 import org.opendc.bench.experiments.dispatch.PlannedExperiment
 import org.opendc.bench.experiments.dispatch.dispatch
 import org.opendc.bench.experiments.searchIdealMemory
-import org.opendc.bench.grid.Grid
-import org.opendc.bench.grid.GridReading
-import org.opendc.bench.grid.PointWorkload
-import org.opendc.bench.grid.readGrid
+import org.opendc.bench.grid.readUsableGrid
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
-import org.opendc.bench.launch.classpathOf
-import org.opendc.bench.opendc2.opendc2Problems
+import org.opendc.bench.launch.requireLibrariesOf
+import org.opendc.bench.opendc2.requireRunsOnOpendc2
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.report.WorkloadTable
 import org.opendc.bench.run.Simulator
 import org.opendc.bench.synthetic.writeTrace
 import org.opendc.bench.trace.TraceReading
-import org.opendc.bench.trace.TraceShape
 import org.opendc.bench.trace.inspectTrace
 import java.io.IOException
 import java.nio.file.Path
@@ -89,16 +87,16 @@ class BenchCommand : CliktCommand(name = "dcsim-bench") {
     override fun run() = Unit
 }
 
-class PlanCommand : CliktCommand(name = "plan") {
+class PlanCommand : CheckingCommand(name = "plan") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
 
     override fun help(context: Context): String = "List the points a grid expands to, with what each trace holds, and run nothing."
 
     override fun run() {
-        val grid = usableGrid(gridFile)
+        val grid = plainly { readUsableGrid(gridFile) }
         val workloads = grid.pointWorkloads()
-        val shapes = shapesOf(workloads, traces)
+        val shapes = plainly { shapesOf(workloads, traces) }
 
         for (workload in workloads) {
             val generated = if (workload.synthetic != null) ", generated" else ""
@@ -111,11 +109,11 @@ class PlanCommand : CliktCommand(name = "plan") {
             val predicted = shippedPrediction(point, shapes.getValue(point.workload.name))
             echo(
                 "${point.id}  heap ${point.maxHeapMb} MB" +
-                    "  shipped model says ${predicted.cpuSeconds.format()} s and ${predicted.peakMemoryMb.format()} MB",
+                    "  shipped model says ${"%.0f".format(predicted.cpuSeconds)} s and ${"%.0f".format(predicted.peakMemoryMb)} MB",
             )
         }
 
-        echo(grid.product())
+        echo(grid.describeProduct())
         echo("${points.size} points, ${grid.repeats} repeat(s) each")
     }
 }
@@ -138,24 +136,24 @@ class InspectCommand : CliktCommand(name = "inspect") {
     }
 }
 
-class WorkloadsCommand : CliktCommand(name = "workloads") {
+class WorkloadsCommand : CheckingCommand(name = "workloads") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
 
     override fun help(context: Context): String = "Print one CSV row per trace of a grid, with its properties, to join to the results."
 
     override fun run() {
-        val workloads = usableGrid(gridFile).pointWorkloads()
-        val shapes = shapesOf(workloads, traces)
+        val workloads = plainly { readUsableGrid(gridFile) }.pointWorkloads()
+        val shapes = plainly { shapesOf(workloads, traces) }
 
-        echo(WORKLOAD_COLUMNS.joinToString(","))
+        echo(WorkloadTable.HEADER)
         for (workload in workloads) {
-            echo(workloadRow(workload, shapes.getValue(workload.name)).joinToString(","))
+            echo(WorkloadTable.row(workload, shapes.getValue(workload.name)))
         }
     }
 }
 
-class GenerateCommand : CliktCommand(name = "generate") {
+class GenerateCommand : CheckingCommand(name = "generate") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val out by option("--out").path(canBeFile = false).required()
     private val only by option("--only", help = "the names of the traces to generate").split(",").default(emptyList())
@@ -163,7 +161,7 @@ class GenerateCommand : CliktCommand(name = "generate") {
     override fun help(context: Context): String = "Write the synthetic traces of a grid, one directory each, as measure generates them."
 
     override fun run() {
-        val traces = usableGrid(gridFile).pointWorkloads().mapNotNull { it.synthetic }
+        val traces = plainly { readUsableGrid(gridFile) }.pointWorkloads().mapNotNull { it.synthetic }
 
         val unknown = only.toSet() - traces.map { it.name }.toSet()
         if (unknown.isNotEmpty()) {
@@ -178,20 +176,20 @@ class GenerateCommand : CliktCommand(name = "generate") {
     }
 }
 
-class MeasureCommand : CliktCommand(name = "measure") {
+class MeasureCommand : CheckingCommand(name = "measure") {
     private val options by MeasureOptions()
 
     override fun help(context: Context): String = "Run every point of a grid the output does not hold yet, one JVM each."
 
     override fun run() {
-        val job = options.job()
+        val job = plainly { options.job() }
 
         val written = measure(job)
         echo("$written row(s) written under ${job.out}")
     }
 }
 
-class RecordingsCommand : CliktCommand(name = "recordings") {
+class RecordingsCommand : CheckingCommand(name = "recordings") {
     private val recordings by argument(help = "the recordings directory a measure run kept").path(mustExist = true, canBeFile = false)
     private val out by option("--out").path(canBeFile = false).required()
     private val simulator by simulatorSwitch(help = "the recordings are of runs on OpenDC 2")
@@ -199,7 +197,7 @@ class RecordingsCommand : CliktCommand(name = "recordings") {
     override fun help(context: Context): String = "Re-read kept recordings and rewrite the components and histogram files they yield."
 
     override fun run() {
-        requireOutputOf(simulator, out)
+        plainly { OutputFiles.requireTakesRunsOn(out, simulator) }
 
         val rewritten = OutputFiles.rewriteFromRecordings(recordings, out, simulator)
         echo("$rewritten recording(s) re-read into $out")
@@ -212,7 +210,7 @@ class ExperimentsCommand : CliktCommand(name = "experiments") {
     override fun run() = Unit
 }
 
-class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
+class FindMinMemoryCommand : CheckingCommand(name = "find-min-memory") {
     private val options by MeasureOptions()
     private val increaseAfterFound by option(
         "--increase-after",
@@ -226,14 +224,14 @@ class FindMinMemoryCommand : CliktCommand(name = "find-min-memory") {
     override fun help(context: Context): String = "Search for the minimum memory allocation for each grid point."
 
     override fun run() {
-        val job = options.job()
+        val job = plainly { options.job() }
 
         val written = searchIdealMemory(job, increaseAfterFound, toleranceMb)
         echo("$written row(s) written under ${job.out}")
     }
 }
 
-class DispatchCommand : CliktCommand(name = "dispatch") {
+class DispatchCommand : CheckingCommand(name = "dispatch") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
     private val apiUrl by option("--api-url", help = "the address of the OpenDC server").required()
@@ -258,8 +256,8 @@ class DispatchCommand : CliktCommand(name = "dispatch") {
         "Run every point of a grid on an OpenDC server, and record how the server estimated, packed and retried each run."
 
     override fun run() {
-        val grid = usableGrid(gridFile)
-        requireReadable(grid.pointWorkloads(), traces)
+        val grid = plainly { readUsableGrid(gridFile) }
+        plainly { requireReadable(grid.pointWorkloads(), traces) }
 
         val experiments = plainly { PlannedExperiment.plan(grid) }.take(maxExperiments)
         if (dryRun) {
@@ -273,13 +271,13 @@ class DispatchCommand : CliktCommand(name = "dispatch") {
         val api = OpendcApi(apiUrl, token?.let { Credentials.Bearer(it) } ?: Credentials.Anonymous)
         val job = DispatchJob(experiments, api, project, traces, out, work, Duration.ofSeconds(pollSeconds.toLong()))
 
-        val records = plainly { dispatch(job) }
+        val records = dispatchPlainly(job)
         records.summary().forEach(::echo)
     }
 
-    private fun <T> plainly(block: () -> T): T =
+    private fun dispatchPlainly(job: DispatchJob): DispatchRecords =
         try {
-            block()
+            dispatch(job)
         } catch (e: IllegalArgumentException) {
             throw CliktError(e.message)
         } catch (e: ApiFailure) {
@@ -294,6 +292,18 @@ class DispatchCommand : CliktCommand(name = "dispatch") {
     }
 }
 
+/** A command that checks its input before it runs anything, and ends with the message of a failed check rather than a stack trace. */
+abstract class CheckingCommand(name: String) : CliktCommand(name = name) {
+    protected fun <T> plainly(check: () -> T): T =
+        try {
+            check()
+        } catch (e: IllegalArgumentException) {
+            throw CliktError(e.message)
+        } catch (e: IllegalStateException) {
+            throw CliktError(e.message)
+        }
+}
+
 private class MeasureOptions : OptionGroup() {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val out by option("--out").path(canBeFile = false).required()
@@ -306,20 +316,19 @@ private class MeasureOptions : OptionGroup() {
     private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
     private val simulator by simulatorSwitch(help = "simulate the points on OpenDC 2 in place of OpenDC 3")
 
+    /** @throws IllegalArgumentException or IllegalStateException when the options name a job that cannot run. */
     fun job(): MeasureJob {
-        val grid = usableGrid(gridFile)
+        val grid = readUsableGrid(gridFile)
         if (simulator == Simulator.OPENDC2) {
             requireRunsOnOpendc2(grid, gridFile)
-            requireLibrariesOfOpendc2()
         }
+        requireLibrariesOf(simulator)
 
         val unknown = only.toSet() - grid.points().map { it.id }.toSet()
-        if (unknown.isNotEmpty()) {
-            throw CliktError("--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}")
-        }
+        require(unknown.isEmpty()) { "--only names ${unknown.size} point(s) the grid does not have: ${unknown.joinToString()}" }
 
         requireReadable(grid.pointWorkloads(), traces)
-        requireOutputOf(simulator, out)
+        OutputFiles.requireTakesRunsOn(out, simulator)
 
         return MeasureJob(
             grid = grid,
@@ -339,104 +348,5 @@ private class MeasureOptions : OptionGroup() {
     }
 }
 
-private fun usableGrid(file: Path): Grid =
-    when (val reading = readGrid(file)) {
-        is GridReading.Read -> reading.grid
-        is GridReading.Rejected ->
-            throw CliktError("$file is not a grid that can be measured:\n" + reading.problems.joinToString("\n") { "  $it" })
-    }
-
-private fun requireRunsOnOpendc2(
-    grid: Grid,
-    file: Path,
-) {
-    val problems = opendc2Problems(grid)
-    if (problems.isNotEmpty()) {
-        throw CliktError("$file is not a grid that can be measured on OpenDC 2:\n" + problems.joinToString("\n") { "  $it" })
-    }
-}
-
-private fun requireLibrariesOfOpendc2() {
-    try {
-        classpathOf(Simulator.OPENDC2)
-    } catch (e: IllegalStateException) {
-        throw CliktError(e.message)
-    }
-}
-
 private fun ParameterHolder.simulatorSwitch(help: String) =
     option(help = help).switch("--opendc2" to Simulator.OPENDC2).default(Simulator.OPENDC3)
-
-private fun requireOutputOf(
-    simulator: Simulator,
-    out: Path,
-) {
-    val held =
-        try {
-            OutputFiles.simulatorOf(out)
-        } catch (e: IllegalArgumentException) {
-            throw CliktError(e.message)
-        }
-
-    if (held != null && held != simulator) {
-        val change = if (held == Simulator.OPENDC2) "add" else "leave out"
-        throw CliktError("$out is an output directory for runs on ${held.title}. To write to it, $change --opendc2.")
-    }
-}
-
-private fun Grid.product(): String {
-    val pairs = workloadHostPairs()
-    val others = axisSizes().filterValues { it > 1 }.entries.joinToString("") { (key, size) -> " x $size $key" }
-
-    return "$pairs workload-host ${if (pairs == 1L) "pair" else "pairs"}$others"
-}
-
-private fun shapesOf(
-    workloads: List<PointWorkload>,
-    root: Path,
-): Map<String, TraceShape> =
-    when (val inventory = inventory(workloads, root)) {
-        is Inventory.Complete -> inventory.shapes
-        is Inventory.Broken -> throw CliktError(describe(inventory))
-    }
-
-private fun requireReadable(
-    workloads: List<PointWorkload>,
-    root: Path,
-) {
-    shapesOf(workloads, root)
-}
-
-private fun TraceShape.describe(): String = "$tasks tasks, $fragments fragments, ${spanSeconds.format()} s of simulated time"
-
-private val WORKLOAD_COLUMNS =
-    listOf(
-        "trace", "generated", "loader", "tasks", "fragments", "span_s", "task_seconds", "task_minutes", "tasks_at_once",
-        "cores", "steady", "staggered", "gpu",
-    )
-
-private fun workloadRow(
-    workload: PointWorkload,
-    shape: TraceShape,
-): List<String> {
-    val trace = workload.synthetic
-    val known =
-        listOf(
-            workload.name,
-            (trace != null).toString(),
-            if (workload.efficient) "efficient-trace" else "trace",
-            shape.tasks.toString(),
-            shape.fragments.toString(),
-            shape.spanSeconds.toString(),
-        )
-
-    if (trace == null) {
-        return known + List(WORKLOAD_COLUMNS.size - known.size) { "" }
-    }
-
-    return known +
-        listOf(trace.taskSeconds, trace.taskMinutes, trace.tasksAtOnce, trace.cores, trace.steady, trace.staggered, trace.gpu)
-            .map { it.toString() }
-}
-
-private fun Double.format(): String = "%.0f".format(this)

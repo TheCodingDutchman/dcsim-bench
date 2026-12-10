@@ -38,11 +38,7 @@ private val logger = KotlinLogging.logger {}
 
 /** Runs every point and repeat of the grid that has no row yet, and returns how many rows it wrote. */
 fun measure(job: MeasureJob): Int {
-    val shapes =
-        when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
-            is Inventory.Complete -> inventory.shapes
-            is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
-        }
+    val shapes = shapesOf(job.grid.pointWorkloads(), job.tracesRoot)
     OutputFiles.claim(job.out, job.settings.simulator)
     val done = OutputFiles.doneKeys(job.out)
     var written = 0
@@ -109,10 +105,35 @@ data class MeasureJob(
 /** Named after this process, so that two commands sharing a work directory never remove each other's traces. */
 fun MeasureJob.generatedTraces(): GeneratedTraces = GeneratedTraces(work.resolve("generated-${ProcessHandle.current().pid()}"), tracesRoot)
 
+/** @throws IllegalArgumentException naming the first trace that cannot be read. */
+fun shapesOf(
+    workloads: List<PointWorkload>,
+    tracesRoot: Path,
+): Map<String, TraceShape> =
+    when (val inventory = inventory(workloads, tracesRoot)) {
+        is Inventory.Complete -> inventory.shapes
+        is Inventory.Broken -> throw IllegalArgumentException(inventory.describe())
+    }
+
+/** @throws IllegalArgumentException naming the first trace that cannot be read. */
+fun requireReadable(
+    workloads: List<PointWorkload>,
+    tracesRoot: Path,
+) {
+    shapesOf(workloads, tracesRoot)
+}
+
 sealed interface Inventory {
     data class Complete(val shapes: Map<String, TraceShape>) : Inventory
 
-    data class Broken(val trace: String, val reading: TraceReading) : Inventory
+    data class Broken(val trace: String, val reading: TraceReading) : Inventory {
+        fun describe(): String =
+            when (reading) {
+                is TraceReading.Readable -> "trace '$trace' is readable"
+                is TraceReading.Missing -> "trace '$trace' has no ${reading.table} table"
+                is TraceReading.Unreadable -> "trace '$trace': the ${reading.table} table could not be read: ${reading.message}"
+            }
+    }
 }
 
 fun inventory(
@@ -134,10 +155,3 @@ fun inventory(
     }
     return Inventory.Complete(shapes)
 }
-
-fun describe(broken: Inventory.Broken): String =
-    when (val reading = broken.reading) {
-        is TraceReading.Readable -> "trace '${broken.trace}' is readable"
-        is TraceReading.Missing -> "trace '${broken.trace}' has no ${reading.table} table"
-        is TraceReading.Unreadable -> "trace '${broken.trace}': the ${reading.table} table could not be read: ${reading.message}"
-    }

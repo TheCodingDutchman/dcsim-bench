@@ -87,6 +87,15 @@ fun opendc2Problems(grid: Grid): List<String> =
     grid.allocationPolicies.mapNotNull { problemOf("allocationPolicies", it.name) { it.spec.toOpendc2() } } +
         grid.failureModels.mapNotNull { problemOf("failureModels", it.name) { it.spec.toOpendc2() } }
 
+/** @throws IllegalArgumentException naming every entry of [grid], read from [file], that cannot be passed on to OpenDC 2. */
+fun requireRunsOnOpendc2(
+    grid: Grid,
+    file: Path,
+) {
+    val problems = opendc2Problems(grid)
+    require(problems.isEmpty()) { "$file is not a grid that can be measured on OpenDC 2:\n" + problems.joinToString("\n") { "  $it" } }
+}
+
 private fun problemOf(
     key: String,
     name: String,

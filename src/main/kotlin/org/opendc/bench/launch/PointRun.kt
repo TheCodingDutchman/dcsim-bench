@@ -188,6 +188,10 @@ fun classpathOf(simulator: Simulator): String =
         Simulator.OPENDC2 -> System.getProperty(OPENDC2_CLASSPATH_PROPERTY) ?: installedOpendc2Classpath()
     }
 
+fun requireLibrariesOf(simulator: Simulator) {
+    classpathOf(simulator)
+}
+
 /** The installed tool keeps the libraries of OpenDC 2 in a directory beside the one that holds its own jar. */
 private fun installedOpendc2Classpath(): String {
     val ownJar = File(Simulator::class.java.protectionDomain.codeSource.location.toURI())

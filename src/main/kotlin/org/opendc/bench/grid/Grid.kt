@@ -125,6 +125,14 @@ data class Grid(
             "maxHeapMb" to maxHeapMb.size,
         )
 
+    /** The product the points come from, such as `3 workload-host pairs x 2 tables x 3 maxHeapMb`, without the axes of one value. */
+    fun describeProduct(): String {
+        val pairs = workloadHostPairs()
+        val others = axisSizes().filterValues { it > 1 }.entries.joinToString("") { (key, size) -> " x $size $key" }
+
+        return "$pairs workload-host ${if (pairs == 1L) "pair" else "pairs"}$others"
+    }
+
     fun pointWorkloads(): List<PointWorkload> = workloads.flatMap { it.traces() }
 
     fun hostsOf(workload: GridWorkload): List<Int> = workload.hosts ?: hosts

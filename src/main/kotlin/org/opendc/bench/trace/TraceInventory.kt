@@ -40,7 +40,9 @@ data class TraceShape(
     val tasks: Long,
     val fragments: Long,
     val spanSeconds: Double,
-)
+) {
+    fun describe(): String = "$tasks tasks, $fragments fragments, ${"%.0f".format(spanSeconds)} s of simulated time"
+}
 
 sealed interface TraceReading {
     data class Readable(val shape: TraceShape) : TraceReading

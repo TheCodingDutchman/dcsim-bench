@@ -71,8 +71,7 @@ object OutputFiles {
         dir: Path,
         simulator: Simulator,
     ) {
-        val held = simulatorOf(dir)
-        require(held == null || held == simulator) { "$dir is an output directory for runs on ${held?.title}, not on ${simulator.title}" }
+        requireTakesRunsOn(dir, simulator)
 
         val mark = dir.resolve(SIMULATOR_FILE)
         if (Files.exists(mark)) {
@@ -84,6 +83,19 @@ object OutputFiles {
         val staging = dir.resolve("$SIMULATOR_FILE.${UUID.randomUUID()}.tmp")
         Files.writeString(staging, simulator.name)
         Files.move(staging, mark, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /** @throws IllegalArgumentException when [dir] is the output directory of the other simulator, or its mark names none. */
+    fun requireTakesRunsOn(
+        dir: Path,
+        simulator: Simulator,
+    ) {
+        val held = simulatorOf(dir)
+
+        require(held == null || held == simulator) {
+            val change = if (held == Simulator.OPENDC2) "add" else "leave out"
+            "$dir is an output directory for runs on ${held?.title}. To write to it, $change --opendc2."
+        }
     }
 
     /**
