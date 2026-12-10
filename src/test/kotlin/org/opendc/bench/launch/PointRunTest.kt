@@ -24,6 +24,7 @@ package org.opendc.bench.launch
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
@@ -38,6 +39,7 @@ import org.opendc.bench.grid.GridPolicy
 import org.opendc.bench.grid.PointWorkload
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.probe.RecordingReading
+import org.opendc.bench.probe.ThreadGroup
 import org.opendc.bench.probe.recordingFlags
 import org.opendc.bench.report.ProcessMemory
 import org.opendc.bench.report.RunEnd
@@ -46,7 +48,7 @@ import org.opendc.bench.run.EXIT_SIMULATION_ERROR
 import org.opendc.bench.run.ExitReason
 import org.opendc.bench.run.JVM_OUT_OF_MEMORY
 import org.opendc.bench.run.PeakMemory
-import org.opendc.bench.run.RUN_MAIN
+import org.opendc.bench.run.Simulator
 import org.opendc.bench.trace.TraceShape
 import org.opendc.sdk.model.failure.NoFailureSpec
 import org.opendc.sdk.model.scheduler.PrefabAllocationPolicySpec
@@ -58,6 +60,9 @@ import java.time.Duration
 class PointRunTest {
     @TempDir
     lateinit var dir: Path
+
+    /** OpenDC 2 writes a tracking file of about 1 kB even when it simulates nothing. */
+    private val moreThanARunWithoutTablesWrites = 10_000L
 
     private val shape = TraceShape(tasks = 50, fragments = 276_979, spanSeconds = 600.0)
 
@@ -190,18 +195,19 @@ class PointRunTest {
                 collector = Collector.SERIAL,
                 recording = recording,
                 classpath = classpath,
-                runMain = RUN_MAIN,
+                runMain = Simulator.OPENDC3.runMain,
                 request = request,
             )
 
         val flags = listOf("-Xmx512m", EXIT_ON_OUT_OF_MEMORY, "-XX:+UseSerialGC") + recording
         val absolute = listOf(File("lib", "a.jar").absolutePath, dir.resolve("b.jar").toString()).joinToString(File.pathSeparator)
-        assertEquals(flags + listOf("-cp", absolute, RUN_MAIN, request.toString()), command.drop(1))
+        assertEquals(flags + listOf("-cp", absolute, Simulator.OPENDC3.runMain, request.toString()), command.drop(1))
     }
 
     @Test
     fun `the real run simulates a public trace in a JVM of its own`() {
-        val measurement = run(settings = RunSettings(timeout = Duration.ofMinutes(2), histogram = false), runMain = RUN_MAIN)
+        val measurement =
+            run(settings = RunSettings(timeout = Duration.ofMinutes(2), histogram = false), runMain = Simulator.OPENDC3.runMain)
 
         assertTrue(measurement.end is RunEnd.Finished) { "${measurement.end}: ${Files.readString(dir.resolve("logs/run.log"))}" }
         assertTrue(measurement.outputBytes > 0)
@@ -210,16 +216,65 @@ class PointRunTest {
         }
     }
 
+    @Test
+    fun `the real run on OpenDC 2 simulates a public trace and writes its tables`() {
+        val onOpendc2 = RunSettings(timeout = Duration.ofMinutes(2), histogram = false, simulator = Simulator.OPENDC2)
+
+        val measurement = run(settings = onOpendc2, runMain = Simulator.OPENDC2.runMain)
+
+        val log = Files.readAllLines(dir.resolve("logs/run.log"))
+        assertTrue(measurement.end is RunEnd.Finished) { "${measurement.end}: $log" }
+        assertEquals(Simulator.OPENDC2, measurement.simulator)
+        assertTrue(measurement.outputBytes > moreThanARunWithoutTablesWrites, "${measurement.outputBytes} bytes hold no host table")
+        assertEquals(emptyList<String>(), log.filter { "no unit of measure" in it }, "OpenDC 2 read a quantity without its unit")
+        assertEquals(emptyList<String>(), log.filter { " INFO " in it }, "the log holds what OpenDC 2 prints for every task")
+        if (OS.LINUX.isCurrentOs) {
+            assertTrue(measurement.peak is PeakMemory.Measured, measurement.peak.toString())
+
+            val threads = (measurement.memory as ProcessMemory.Sampled).summary
+            val cpu = threads.cpuSeconds(Simulator.OPENDC2)
+            assertTrue(cpu.getValue(ThreadGroup.SIMULATION) > 0.0, threads.cpuByThread.toString())
+            assertTrue(cpu.getValue(ThreadGroup.WRITER) > 0.0, threads.cpuByThread.toString())
+        }
+    }
+
+    @Test
+    fun `on OpenDC 2 as on OpenDC 3, a task that asks for more memory than a host has fits no host`() {
+        val threeTooLarge = point.copy(workload = PointWorkload(name = "solvinity", path = "solvinity_small", efficient = false))
+
+        for (simulator in Simulator.entries) {
+            val settings = RunSettings(timeout = Duration.ofMinutes(2), histogram = false, simulator = simulator)
+
+            val measurement = run(settings = settings, runMain = simulator.runMain, point = threeTooLarge.copy(tables = TableSet.NONE))
+
+            val log = Files.readAllLines(dir.resolve("logs/run.log"))
+            assertTrue(measurement.end is RunEnd.Finished) { "${simulator.title}: ${measurement.end}: $log" }
+            assertEquals(3, log.count { "does not fit" in it }, "${simulator.title}: $log")
+        }
+    }
+
+    @Test
+    fun `a run that cannot be prepared leaves no workspace behind`() {
+        val fragmentsInParts = Files.createDirectories(dir.resolve("traces/bitbrains-small/fragments.parquet"))
+        Files.copy(Fixtures.BITBRAINS_SMALL.resolve("tasks.parquet"), fragmentsInParts.resolveSibling("tasks.parquet"))
+        val onOpendc2 = RunSettings(timeout = Duration.ofSeconds(30), histogram = false, simulator = Simulator.OPENDC2)
+
+        assertThrows(IllegalArgumentException::class.java) { run(settings = onOpendc2, tracesRoot = dir.resolve("traces")) }
+
+        assertFalse(Files.exists(dir.resolve("work")))
+    }
+
     private fun run(
         settings: RunSettings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false),
         runMain: String = StubRun::class.java.name,
         env: Map<String, String> = emptyMap(),
         point: GridPoint = this.point,
+        tracesRoot: Path = Fixtures.TRACES,
     ) = runPoint(
         point = point,
         repeat = 1,
         shape = shape,
-        tracesRoot = Fixtures.TRACES,
+        tracesRoot = tracesRoot,
         workDir = dir.resolve("work"),
         settings = settings,
         log = dir.resolve("logs/run.log"),

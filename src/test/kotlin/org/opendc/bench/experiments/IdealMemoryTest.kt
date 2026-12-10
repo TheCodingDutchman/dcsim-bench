@@ -33,6 +33,7 @@ import org.opendc.bench.grid.GridWorkload
 import org.opendc.bench.grid.TableSet
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.StubRun
+import org.opendc.bench.report.SIMULATOR_FILE
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -58,6 +59,13 @@ class IdealMemoryTest {
         val failed = runs.filter { it.second == "OOM" && it.first < finished }.maxOf { it.first }
 
         assertTrue(finished - failed < 8, "the search stopped at $failed and $finished: $runs")
+    }
+
+    @Test
+    fun `a search marks its output directory with its simulator`() {
+        searchIdealMemory(job(), increaseAfterFound = false, toleranceMb = 8)
+
+        assertEquals("OPENDC3", Files.readString(dir.resolve("out").resolve(SIMULATOR_FILE)))
     }
 
     @Test

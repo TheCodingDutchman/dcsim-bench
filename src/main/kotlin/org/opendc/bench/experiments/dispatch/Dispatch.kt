@@ -84,14 +84,15 @@ private class Dispatch(
         for (experiment in job.experiments) {
             val found = held[experiment.name] ?: continue
 
-            val leftoverDraft = found.state == ExperimentState.DRAFT
-            if (leftoverDraft) {
+            if (found.state == ExperimentState.DRAFT) {
                 api.delete(found.id)
-            } else {
-                experiment.pointsOf(api.experiment(found.id).decodedSpec(), library::slugOf)
-                placements[experiment.name] = Placement.Placed(experiment, found.id)
+                continue
             }
+
+            experiment.pointsOf(api.experiment(found.id).decodedSpec(), library::slugOf)
+            placements[experiment.name] = Placement.Placed(experiment, found.id)
         }
+
         if (placements.isNotEmpty()) {
             logger.info { "${placements.size} experiment(s) are in the project already, and are followed as they are" }
         }
@@ -99,12 +100,14 @@ private class Dispatch(
         val drafts = job.experiments.filter { it.name !in placements }.map { it to createDraft(it) }
         if (drafts.isNotEmpty()) {
             logger.info {
-                "Submitting ${drafts.size} experiment(s) with ${drafts.sumOf {
-                        (experiment, _) ->
-                    experiment.points.size
-                }} runs"
+                "Submitting ${drafts.size} experiment(s) with ${
+                    drafts.sumOf { (experiment, _) ->
+                        experiment.points.size
+                    }
+                } runs"
             }
         }
+
         for ((experiment, draftId) in drafts) {
             placements[experiment.name] = submit(experiment, draftId)
         }
@@ -158,9 +161,11 @@ private class Dispatch(
                     if (state == null || state.isTerminal) {
                         ended += id
                         logger.info {
-                            "${names.getValue(
-                                id,
-                            )}: ${state?.name?.lowercase() ?: "deleted"}, ${ended.size} of ${names.size} ended"
+                            "${
+                                names.getValue(
+                                    id,
+                                )
+                            }: ${state?.name?.lowercase() ?: "deleted"}, ${ended.size} of ${names.size} ended"
                         }
                     }
                 }
@@ -214,7 +219,10 @@ private class Dispatch(
         answered: Instant,
     ) {
         if (Duration.between(answered, Instant.now()) > job.patience) {
-            throw IOException("The server has not answered for ${job.patience}; run the dispatch again to resume it", failure)
+            throw IOException(
+                "The server has not answered for ${job.patience}; run the dispatch again to resume it",
+                failure,
+            )
         }
         logger.warn { "The server did not answer: ${failure.message}" }
     }
@@ -231,12 +239,30 @@ private class Dispatch(
             when (placement) {
                 is Placement.Refused -> {
                     val reasons = (listOf(placement.failure.title) + placement.failure.issues).joinToString("; ")
-                    experiments += ExperimentRecord(planned.name, "", "refused", planned.points.size, null, null, reasons)
+                    experiments +=
+                        ExperimentRecord(
+                            planned.name,
+                            "",
+                            "refused",
+                            planned.points.size,
+                            null,
+                            null,
+                            reasons,
+                        )
                 }
+
                 is Placement.Placed -> {
                     val stored = storedExperiment(placement.id)
                     if (stored == null) {
-                        experiments += ExperimentRecord(planned.name, placement.id, "deleted", planned.points.size, null, null)
+                        experiments +=
+                            ExperimentRecord(
+                                planned.name,
+                                placement.id,
+                                "deleted",
+                                planned.points.size,
+                                null,
+                                null,
+                            )
                         continue
                     }
 
@@ -254,15 +280,23 @@ private class Dispatch(
             }
         }
 
-        val experimentOfExecution = runs.flatMap { run -> run.run.attempts.map { it.executionId to run.experiment } }.toMap()
-        val executions = if (administrator) experimentOfExecution.keys.associateWith { api.execution(it) } else emptyMap()
+        val experimentOfExecution =
+            runs.flatMap { run -> run.run.attempts.map { it.executionId to run.experiment } }.toMap()
+        val executions =
+            if (administrator) experimentOfExecution.keys.associateWith { api.execution(it) } else emptyMap()
 
         return DispatchRecords(
             experiments = experiments,
             attempts = runs.flatMap { it.attempts(executions) },
             executions =
                 executions.values
-                    .map { ExecutionRecord(experimentOfExecution.getValue(it.execution.id), it.execution, started[it.execution.id]) }
+                    .map {
+                        ExecutionRecord(
+                            experimentOfExecution.getValue(it.execution.id),
+                            it.execution,
+                            started[it.execution.id],
+                        )
+                    }
                     .sortedBy { it.execution.createdAt },
         )
     }
@@ -272,14 +306,20 @@ private class Dispatch(
         stored: ServerExperiment,
     ): List<RunRecord> {
         val pointOf =
-            planned.pointsOf(stored.decodedSpec(), library::slugOf).associate {
-                    (scenario, point) ->
+            planned.pointsOf(stored.decodedSpec(), library::slugOf).associate { (scenario, point) ->
                 (scenario.id to scenario.seed) to point
             }
         val scenarios = pointOf.keys.map { (index, _) -> index }.distinct()
 
         return scenarios.flatMap { index ->
-            api.scenario(stored.id, index).runs.map { run -> RunRecord(planned.name, index, pointOf.getValue(index to run.seed), run) }
+            api.scenario(stored.id, index).runs.map { run ->
+                RunRecord(
+                    planned.name,
+                    index,
+                    pointOf.getValue(index to run.seed),
+                    run,
+                )
+            }
         }
     }
 
@@ -325,7 +365,8 @@ private data class RunRecord(
         }
 
         return run.attempts.map { attempt ->
-            val unit = executions[attempt.executionId]?.units?.firstOrNull { it.scenarioIndex == scenario && it.seed == run.seed }
+            val unit =
+                executions[attempt.executionId]?.units?.firstOrNull { it.scenarioIndex == scenario && it.seed == run.seed }
             AttemptRecord(point, experiment, scenario, run.state, attempt, unit)
         }
     }

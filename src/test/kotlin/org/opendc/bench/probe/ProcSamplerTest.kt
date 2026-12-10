@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
+import org.opendc.bench.run.Simulator
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.thread
@@ -47,16 +48,24 @@ class ProcSamplerTest {
 
     @Test
     fun `groups thread names`() {
-        assertEquals(ThreadGroup.SIMULATION, threadGroupOf("ForkJoinPool-1-"))
-        assertEquals(ThreadGroup.OTHER, threadGroupOf("pool-1-thread-2"))
-        assertEquals(ThreadGroup.WRITER, threadGroupOf("org.opendc.trac"))
-        assertEquals(ThreadGroup.JIT, threadGroupOf("C2 CompilerThre"))
-        assertEquals(ThreadGroup.JIT, threadGroupOf("C1 CompilerThre"))
-        assertEquals(ThreadGroup.GC, threadGroupOf("GC Thread#0"))
-        assertEquals(ThreadGroup.GC, threadGroupOf("G1 Conc#0"))
-        assertEquals(ThreadGroup.GC, threadGroupOf("VM Thread"))
-        assertEquals(ThreadGroup.OTHER, threadGroupOf("java"))
-        assertEquals(ThreadGroup.OTHER, threadGroupOf("JFR Periodic Ta"))
+        assertEquals(ThreadGroup.SIMULATION, threadGroupOf("ForkJoinPool-1-", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.OTHER, threadGroupOf("pool-1-thread-2", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.WRITER, threadGroupOf("org.opendc.trac", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.JIT, threadGroupOf("C2 CompilerThre", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.JIT, threadGroupOf("C1 CompilerThre", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.GC, threadGroupOf("GC Thread#0", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.GC, threadGroupOf("G1 Conc#0", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.GC, threadGroupOf("VM Thread", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.OTHER, threadGroupOf("java", Simulator.OPENDC3))
+        assertEquals(ThreadGroup.OTHER, threadGroupOf("JFR Periodic Ta", Simulator.OPENDC3))
+    }
+
+    @Test
+    fun `OpenDC 2 simulates on the main thread, which the kernel names after the java command`() {
+        assertEquals(ThreadGroup.SIMULATION, threadGroupOf("java", Simulator.OPENDC2))
+        assertEquals(ThreadGroup.OTHER, threadGroupOf("ForkJoinPool-1-", Simulator.OPENDC2))
+        assertEquals(ThreadGroup.WRITER, threadGroupOf("org.opendc.trac", Simulator.OPENDC2))
+        assertEquals(ThreadGroup.GC, threadGroupOf("GC Thread#0", Simulator.OPENDC2))
     }
 
     @Test
@@ -79,7 +88,7 @@ class ProcSamplerTest {
 
         assertTrue(summary.rssPeakMb > 0.0)
         assertTrue(summary.rss.size >= 2, "${summary.rss.size} samples")
-        assertTrue(summary.cpuSeconds.getValue(ThreadGroup.SIMULATION) > 0.0)
+        assertTrue(summary.cpuSeconds(Simulator.OPENDC3).getValue(ThreadGroup.SIMULATION) > 0.0)
         assertTrue(summary.cpuByThread.keys.any { it.startsWith("ForkJoinPool") }, summary.cpuByThread.keys.toString())
     }
 
@@ -104,6 +113,6 @@ class ProcSamplerTest {
 
         assertEquals(1, summary.rss.size)
         assertEquals(2.0, summary.rssPeakMb)
-        assertTrue(summary.cpuSeconds.values.all { it == 0.0 })
+        assertTrue(summary.cpuSeconds(Simulator.OPENDC3).values.all { it == 0.0 })
     }
 }

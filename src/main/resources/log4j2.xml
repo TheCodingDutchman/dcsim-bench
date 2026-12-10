@@ -10,8 +10,8 @@
         <Logger name="org.apache.hadoop" level="error"/>
         <Logger name="org.opendc.simulator" level="warn"/>
         <Logger name="org.opendc.compute" level="warn"/>
-        <Logger name="org.opendc.experiments" level="warn"/>
-        <Logger name="org.opendc.common" level="warn"/>
+        <!-- OpenDC 2 names this logger by its class alone. It prints the columns of every table at the start of each run. -->
+        <Logger name="ExportModelSpec" level="warn"/>
         <Root level="info">
             <AppenderRef ref="Console"/>
         </Root>

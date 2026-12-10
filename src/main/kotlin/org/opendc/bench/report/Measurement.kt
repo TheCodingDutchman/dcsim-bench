@@ -28,11 +28,13 @@ import org.opendc.bench.probe.ProcSummary
 import org.opendc.bench.probe.RecordingReading
 import org.opendc.bench.run.ExitReason
 import org.opendc.bench.run.PeakMemory
+import org.opendc.bench.run.Simulator
 import org.opendc.bench.trace.TraceShape
 
 data class Measurement(
     val point: GridPoint,
     val repeat: Int,
+    val simulator: Simulator,
     val shape: TraceShape,
     val activeProcessors: Int,
     val predicted: Prediction,
@@ -43,7 +45,6 @@ data class Measurement(
     val peak: PeakMemory,
     val recording: RecordingReading,
     val outputBytes: Long,
-    val opendc2: Boolean = false
 ) {
     val key: String get() = "${point.id}#$repeat"
 

@@ -54,4 +54,5 @@ The `plan` command shows the number before anything runs.
 2. [Run locally](run-locally.md) on the example traces.
 3. [Run on DAS-5](das5.md) when a trace needs more memory or time than your machine has.
 4. [Run on an OpenDC server](dispatch.md) to test how the server estimates, packs and retries the runs of a grid.
-5. Generate [synthetic workloads](reference/synthetic.md) to vary one property of a trace at a time.
+5. [Measure OpenDC 2](opendc2.md), the release of OpenDC before the current one, on the same grid.
+6. Generate [synthetic workloads](reference/synthetic.md) to vary one property of a trace at a time.

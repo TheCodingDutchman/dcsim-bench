@@ -25,6 +25,7 @@ package org.opendc.bench
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.ParameterHolder
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.arguments.argument
@@ -37,6 +38,7 @@ import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.options.split
+import com.github.ajalt.clikt.parameters.options.switch
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.path
 import com.github.ajalt.clikt.parameters.types.restrictTo
@@ -55,9 +57,10 @@ import org.opendc.bench.grid.readGrid
 import org.opendc.bench.grid.shippedPrediction
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
+import org.opendc.bench.launch.classpathOf
+import org.opendc.bench.opendc2.opendc2Problems
 import org.opendc.bench.report.OutputFiles
-import org.opendc.bench.run.OPENDC2_RUN_MAIN
-import org.opendc.bench.run.RUN_MAIN
+import org.opendc.bench.run.Simulator
 import org.opendc.bench.synthetic.writeTrace
 import org.opendc.bench.trace.TraceReading
 import org.opendc.bench.trace.TraceShape
@@ -81,8 +84,7 @@ fun main(args: Array<String>) =
     ).main(args)
 
 class BenchCommand : CliktCommand(name = "dcsim-bench") {
-    override fun help(context: Context): String =
-        "Measure what OpenDC simulations cost over a grid of traces and settings."
+    override fun help(context: Context): String = "Measure what OpenDC simulations cost over a grid of traces and settings."
 
     override fun run() = Unit
 }
@@ -91,8 +93,7 @@ class PlanCommand : CliktCommand(name = "plan") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
 
-    override fun help(context: Context): String =
-        "List the points a grid expands to, with what each trace holds, and run nothing."
+    override fun help(context: Context): String = "List the points a grid expands to, with what each trace holds, and run nothing."
 
     override fun run() {
         val grid = usableGrid(gridFile)
@@ -122,8 +123,7 @@ class PlanCommand : CliktCommand(name = "plan") {
 class InspectCommand : CliktCommand(name = "inspect") {
     private val dirs by argument().path(mustExist = true, canBeFile = false).multiple(required = true)
 
-    override fun help(context: Context): String =
-        "Print the rows and span of trace directories from their parquet footers."
+    override fun help(context: Context): String = "Print the rows and span of trace directories from their parquet footers."
 
     override fun run() {
         for (dir in dirs) {
@@ -142,8 +142,7 @@ class WorkloadsCommand : CliktCommand(name = "workloads") {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
 
-    override fun help(context: Context): String =
-        "Print one CSV row per trace of a grid, with its properties, to join to the results."
+    override fun help(context: Context): String = "Print one CSV row per trace of a grid, with its properties, to join to the results."
 
     override fun run() {
         val workloads = usableGrid(gridFile).pointWorkloads()
@@ -161,8 +160,7 @@ class GenerateCommand : CliktCommand(name = "generate") {
     private val out by option("--out").path(canBeFile = false).required()
     private val only by option("--only", help = "the names of the traces to generate").split(",").default(emptyList())
 
-    override fun help(context: Context): String =
-        "Write the synthetic traces of a grid, one directory each, as measure generates them."
+    override fun help(context: Context): String = "Write the synthetic traces of a grid, one directory each, as measure generates them."
 
     override fun run() {
         val traces = usableGrid(gridFile).pointWorkloads().mapNotNull { it.synthetic }
@@ -183,8 +181,7 @@ class GenerateCommand : CliktCommand(name = "generate") {
 class MeasureCommand : CliktCommand(name = "measure") {
     private val options by MeasureOptions()
 
-    override fun help(context: Context): String =
-        "Run every point of a grid the output does not hold yet, one JVM each."
+    override fun help(context: Context): String = "Run every point of a grid the output does not hold yet, one JVM each."
 
     override fun run() {
         val job = options.job()
@@ -195,18 +192,16 @@ class MeasureCommand : CliktCommand(name = "measure") {
 }
 
 class RecordingsCommand : CliktCommand(name = "recordings") {
-    private val recordings by argument(help = "the recordings directory a measure run kept").path(
-        mustExist = true,
-        canBeFile = false
-    )
+    private val recordings by argument(help = "the recordings directory a measure run kept").path(mustExist = true, canBeFile = false)
     private val out by option("--out").path(canBeFile = false).required()
-    private val opendc2 by option("--opendc2").flag()
+    private val simulator by simulatorSwitch(help = "the recordings are of runs on OpenDC 2")
 
-    override fun help(context: Context): String =
-        "Re-read kept recordings and rewrite the components and histogram files they yield."
+    override fun help(context: Context): String = "Re-read kept recordings and rewrite the components and histogram files they yield."
 
     override fun run() {
-        val rewritten = OutputFiles.rewriteFromRecordings(recordings, out, opendc2)
+        requireOutputOf(simulator, out)
+
+        val rewritten = OutputFiles.rewriteFromRecordings(recordings, out, simulator)
         echo("$rewritten recording(s) re-read into $out")
     }
 }
@@ -252,14 +247,9 @@ class DispatchCommand : CliktCommand(name = "dispatch") {
         help = "the project to run in; one that holds some of the experiments resumes them",
     ).required()
     private val out by option("--out").path(canBeFile = false).required()
-    private val work by option("--work", help = "where synthetic traces are generated before they are uploaded").path(
-        canBeFile = false
-    )
+    private val work by option("--work", help = "where synthetic traces are generated before they are uploaded").path(canBeFile = false)
         .defaultLazy { out.resolve("work") }
-    private val pollSeconds by option(
-        "--poll-seconds",
-        help = "how often to ask the server how the experiments stand"
-    ).int()
+    private val pollSeconds by option("--poll-seconds", help = "how often to ask the server how the experiments stand").int()
         .restrictTo(1..MAX_POLL_SECONDS).default(DEFAULT_POLL_SECONDS)
     private val maxExperiments by option("--max-experiments").int().restrictTo(min = 1).default(Int.MAX_VALUE)
     private val dryRun by option("--dry-run", help = "list the experiments and send nothing").flag()
@@ -307,23 +297,21 @@ class DispatchCommand : CliktCommand(name = "dispatch") {
 private class MeasureOptions : OptionGroup() {
     private val gridFile by option("--grid").path(mustExist = true, canBeDir = false).required()
     private val out by option("--out").path(canBeFile = false).required()
-    private val work by option(
-        "--work",
-        help = "where a point runs; node-local storage on a cluster"
-    ).path(canBeFile = false)
+    private val work by option("--work", help = "where a point runs; node-local storage on a cluster").path(canBeFile = false)
         .defaultLazy { out.resolve("work") }
     private val traces by option("--traces").path(mustExist = true, canBeFile = false).default(Path.of(""))
     private val only by option("--only").split(",").default(emptyList())
     private val histogram by option("--histogram").flag()
-    private val keepRecordings by option(
-        "--keep-recordings",
-        help = "copy each run's recording to <out>/recordings"
-    ).flag()
+    private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
     private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
-    private val opendc2 by option("--opendc2", help = "Measure on OpenDC2").flag()
+    private val simulator by simulatorSwitch(help = "simulate the points on OpenDC 2 in place of OpenDC 3")
 
     fun job(): MeasureJob {
         val grid = usableGrid(gridFile)
+        if (simulator == Simulator.OPENDC2) {
+            requireRunsOnOpendc2(grid, gridFile)
+            requireLibrariesOfOpendc2()
+        }
 
         val unknown = only.toSet() - grid.points().map { it.id }.toSet()
         if (unknown.isNotEmpty()) {
@@ -331,6 +319,7 @@ private class MeasureOptions : OptionGroup() {
         }
 
         requireReadable(grid.pointWorkloads(), traces)
+        requireOutputOf(simulator, out)
 
         return MeasureJob(
             grid = grid,
@@ -342,10 +331,10 @@ private class MeasureOptions : OptionGroup() {
                     timeout = Duration.ofMinutes(grid.pointTimeoutMinutes.toLong()),
                     histogram = histogram,
                     recordings = if (keepRecordings) Recordings.Keep(out.resolve("recordings")) else Recordings.Discard,
+                    simulator = simulator,
                 ),
             only = only.toSet(),
             maxPoints = maxPoints,
-            opendc2 = opendc2,
         )
     }
 }
@@ -356,6 +345,44 @@ private fun usableGrid(file: Path): Grid =
         is GridReading.Rejected ->
             throw CliktError("$file is not a grid that can be measured:\n" + reading.problems.joinToString("\n") { "  $it" })
     }
+
+private fun requireRunsOnOpendc2(
+    grid: Grid,
+    file: Path,
+) {
+    val problems = opendc2Problems(grid)
+    if (problems.isNotEmpty()) {
+        throw CliktError("$file is not a grid that can be measured on OpenDC 2:\n" + problems.joinToString("\n") { "  $it" })
+    }
+}
+
+private fun requireLibrariesOfOpendc2() {
+    try {
+        classpathOf(Simulator.OPENDC2)
+    } catch (e: IllegalStateException) {
+        throw CliktError(e.message)
+    }
+}
+
+private fun ParameterHolder.simulatorSwitch(help: String) =
+    option(help = help).switch("--opendc2" to Simulator.OPENDC2).default(Simulator.OPENDC3)
+
+private fun requireOutputOf(
+    simulator: Simulator,
+    out: Path,
+) {
+    val held =
+        try {
+            OutputFiles.simulatorOf(out)
+        } catch (e: IllegalArgumentException) {
+            throw CliktError(e.message)
+        }
+
+    if (held != null && held != simulator) {
+        val change = if (held == Simulator.OPENDC2) "add" else "leave out"
+        throw CliktError("$out is an output directory for runs on ${held.title}. To write to it, $change --opendc2.")
+    }
+}
 
 private fun Grid.product(): String {
     val pairs = workloadHostPairs()
@@ -380,8 +407,7 @@ private fun requireReadable(
     shapesOf(workloads, root)
 }
 
-private fun TraceShape.describe(): String =
-    "$tasks tasks, $fragments fragments, ${spanSeconds.format()} s of simulated time"
+private fun TraceShape.describe(): String = "$tasks tasks, $fragments fragments, ${spanSeconds.format()} s of simulated time"
 
 private val WORKLOAD_COLUMNS =
     listOf(
@@ -409,15 +435,7 @@ private fun workloadRow(
     }
 
     return known +
-        listOf(
-            trace.taskSeconds,
-            trace.taskMinutes,
-            trace.tasksAtOnce,
-            trace.cores,
-            trace.steady,
-            trace.staggered,
-            trace.gpu
-        )
+        listOf(trace.taskSeconds, trace.taskMinutes, trace.tasksAtOnce, trace.cores, trace.steady, trace.staggered, trace.gpu)
             .map { it.toString() }
 }
 

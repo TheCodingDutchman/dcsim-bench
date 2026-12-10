@@ -36,6 +36,8 @@ import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.StubRun
 import org.opendc.bench.probe.CodeComponent
 import org.opendc.bench.report.OutputFiles
+import org.opendc.bench.report.SIMULATOR_FILE
+import org.opendc.bench.run.Simulator
 import org.opendc.bench.synthetic.SyntheticSweep
 import java.nio.file.Files
 import java.nio.file.Path
@@ -47,6 +49,13 @@ class MeasureTest {
     lateinit var dir: Path
 
     @Test
+    fun `a measurement marks its output directory with its simulator`() {
+        measure(job(grid(listOf(8))))
+
+        assertEquals("OPENDC3", Files.readString(dir.resolve("out").resolve(SIMULATOR_FILE)))
+    }
+
+    @Test
     fun `components and histograms are rewritten from kept recordings`() {
         val out = dir.resolve("out")
         val kept = RunSettings(timeout = Duration.ofSeconds(30), histogram = false, recordings = Recordings.Keep(out.resolve("recordings")))
@@ -54,7 +63,7 @@ class MeasureTest {
         val components = out.resolve("components").listDirectoryEntries("*.csv").single()
         Files.delete(components)
 
-        val rewritten = OutputFiles.rewriteFromRecordings(out.resolve("recordings"), out)
+        val rewritten = OutputFiles.rewriteFromRecordings(out.resolve("recordings"), out, Simulator.OPENDC3)
 
         assertEquals(1, rewritten)
         val lines = Files.readAllLines(components)

@@ -28,6 +28,7 @@ The documentation is at <https://thecodingdutchman.github.io/bench-opendc/>.
 * [Run locally](https://thecodingdutchman.github.io/bench-opendc/run-locally/) on the example traces.
 * [Run on DAS-5](https://thecodingdutchman.github.io/bench-opendc/das5/) for large traces.
 * [Run on an OpenDC server](https://thecodingdutchman.github.io/bench-opendc/dispatch/) to test how the server sizes and packs runs.
+* [Measure OpenDC 2](https://thecodingdutchman.github.io/bench-opendc/opendc2/), the release of OpenDC before the current one, on the same grid.
 * Reference for the
   [grid file](https://thecodingdutchman.github.io/bench-opendc/reference/grid/),
   the [synthetic workloads](https://thecodingdutchman.github.io/bench-opendc/reference/synthetic/) that vary one property at a time,
@@ -38,15 +39,21 @@ The pages are the Markdown files in [`docs/`](docs/index.md).
 
 ## Quick start
 
-You need Linux, JDK 21, [uv](https://docs.astral.sh/uv/) and a checkout of OpenDC.
+You need Linux, JDK 21, [uv](https://docs.astral.sh/uv/), a checkout of OpenDC and a checkout of OpenDC 2.
 The [devcontainer](https://thecodingdutchman.github.io/bench-opendc/setup/#use-the-devcontainer-instead)
-has all of them and publishes the SDK for you, so in it you can skip the first step.
+has all of them and publishes both for you, so in it you can skip the first step.
 
-First publish the OpenDC SDK to your local Maven repository.
+First publish the OpenDC SDK and OpenDC 2 to your local Maven repository.
 In the OpenDC checkout, run:
 
 ```bash
 ./gradlew publishToMavenLocal
+```
+
+In the OpenDC 2 checkout, run:
+
+```bash
+./gradlew publishToMavenLocal -Pversion=2.0-SNAPSHOT
 ```
 
 Then build dcsim-bench, measure the first five points of the example grid, and plot the results.

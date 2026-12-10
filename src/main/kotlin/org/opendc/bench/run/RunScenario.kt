@@ -22,7 +22,9 @@
 
 package org.opendc.bench.run
 
+import kotlinx.serialization.Serializable
 import mu.KotlinLogging
+import org.opendc.sdk.model.scenario.ScenarioSpec
 import org.opendc.sdk.model.serialization.SdkJson
 import org.opendc.sdk.runner.OpenDC
 import org.opendc.sdk.runner.provision.FileSystemResourceProvisioner
@@ -82,3 +84,11 @@ private fun simulate(file: Path): Int {
     }
 }
 
+/**
+ * @property inputs The absolute path of the traces root, which the scenario's trace paths resolve under.
+ */
+@Serializable
+data class RunRequest(
+    val scenario: ScenarioSpec,
+    val inputs: String,
+)

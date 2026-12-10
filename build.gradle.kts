@@ -45,19 +45,14 @@ kotlin {
     jvmToolchain(libs.versions.java.get().toInt())
 }
 
-val runnerCommon by sourceSets.creating
-val opendc2Runner by sourceSets.creating {
-    resources {
-        srcDir("src/main/resources")
-        include("log4j2.xml")
-    }
+// OpenDC 2 and OpenDC 3 share the names of their classes, so a run on OpenDC 2 cannot have the SDK on its class path.
+// It runs on the classes of this project and on these libraries.
+val opendc2: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME)) }
 }
 
 dependencies {
-    "runnerCommonImplementation"(libs.kotlinx.serialization.json)
-    "runnerCommonImplementation"(libs.kotlin.logging)
-
-    implementation(runnerCommon.output)
     implementation("org.opendc.sdk:opendc-sdk-model:$opendcVersion")
     implementation("org.opendc.sdk:opendc-sdk-runner:$opendcVersion")
     implementation(libs.clikt5)
@@ -67,26 +62,20 @@ dependencies {
     runtimeOnly(libs.log4j.core)
     runtimeOnly(libs.log4j.slf4j)
 
-    "opendc2RunnerImplementation"(runnerCommon.output)
-    "opendc2RunnerImplementation"("org.opendc.experiments:opendc-experiments-base:$opendc2Version")
-    "opendc2RunnerImplementation"(libs.kotlinx.serialization.json)
-    "opendc2RunnerImplementation"(libs.kotlin.logging)
-    "opendc2RunnerRuntimeOnly"(libs.log4j.core)
-    "opendc2RunnerRuntimeOnly"(libs.log4j.slf4j)
+    // RunOpendc2Scenario.kt calls the experiment runner of OpenDC 2, which is there only when that run starts.
+    // This module shares no package with OpenDC 3. Its dependencies do, so they stay off the compile class path.
+    compileOnly("org.opendc.experiments:opendc-experiments-base:$opendc2Version") { isTransitive = false }
+
+    opendc2("org.opendc.experiments:opendc-experiments-base:$opendc2Version")
+    opendc2(kotlin("stdlib"))
+    opendc2(libs.kotlinx.serialization.json)
+    opendc2(libs.kotlin.logging)
+    opendc2(libs.log4j.core)
+    opendc2(libs.log4j.slf4j)
 
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
-}
-
-tasks.jar {
-    from(runnerCommon.output)
-}
-
-val opendc2RunnerJar by tasks.registering(Jar::class) {
-    archiveClassifier.set("opendc2-runner")
-    from(opendc2Runner.output)
-    from(runnerCommon.output)
 }
 
 application {
@@ -106,24 +95,27 @@ tasks.named<CreateStartScripts>("startScripts") {
     }
 }
 
-val opendc2ClasspathArg =
-    CommandLineArgumentProvider {
-        listOf("-Dorg.opendc.bench.opendc2.classpath=${opendc2Runner.runtimeClasspath.asPath}")
-    }
+/** Passes the class path of an OpenDC 2 run to a profiler that Gradle starts. The installed tool takes it from `lib-opendc2`. */
+class Opendc2Classpath(
+    @get:Classpath val classpath: FileCollection,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Dorg.opendc.bench.opendc2.classpath=${classpath.asPath}")
+}
+
+// The classes of this project go first, so that its log4j2.xml is the one in use and not one that OpenDC 2 ships.
+val opendc2Classpath = Opendc2Classpath(sourceSets.main.get().output + opendc2)
 
 tasks.named<JavaExec>("run") {
-    dependsOn(opendc2Runner.classesTaskName)
-    jvmArgumentProviders.add(opendc2ClasspathArg)
+    jvmArgumentProviders.add(opendc2Classpath)
 }
 
 tasks.test {
     useJUnitPlatform()
-    dependsOn(opendc2Runner.classesTaskName)
     val log4jConfig = layout.projectDirectory.file("gradle/log4j2-test.xml").asFile
     inputs.file(log4jConfig).withPropertyName("log4jConfig").withPathSensitivity(PathSensitivity.NONE)
     // Passed through an argument provider so the absolute path stays out of the build cache key
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dlog4j2.configurationFile=${log4jConfig.absolutePath}") })
-    jvmArgumentProviders.add(opendc2ClasspathArg)
+    jvmArgumentProviders.add(opendc2Classpath)
 }
 
 spotless {
@@ -148,10 +140,7 @@ distributions {
         contents {
             from("das5") { into("das5") }
             from("src/main/resources/grids") { into("grids") }
-            from(opendc2RunnerJar) { into("lib-opendc2") }
-            from(configurations.named("opendc2RunnerRuntimeClasspath").map { cfg -> cfg.filter { it.isFile } }) {
-                into("lib-opendc2")
-            }
+            from(opendc2) { into("lib-opendc2") }
         }
     }
 }
@@ -159,10 +148,9 @@ distributions {
 tasks.register<JavaExec>("profile") {
     group = "profiling"
     description = "Measure the public grid on this machine, into build/profiler"
-    dependsOn(opendc2Runner.classesTaskName)
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set(application.mainClass)
-    jvmArgumentProviders.add(opendc2ClasspathArg)
+    jvmArgumentProviders.add(opendc2Classpath)
     args(
         "measure",
         "--grid",

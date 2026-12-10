@@ -36,7 +36,6 @@ import org.opendc.bench.report.Measurement
 import org.opendc.bench.report.OutputFiles
 import org.opendc.bench.report.RunEnd
 import org.opendc.bench.run.ExitReason
-import org.opendc.bench.run.RUN_MAIN
 import org.opendc.bench.trace.TraceShape
 import java.nio.file.Path
 
@@ -52,13 +51,14 @@ private const val RISE_STEPS = 20
 fun searchIdealMemory(
     job: MeasureJob,
     increaseAfterFound: Boolean,
-    toleranceMb: Int = MAX_TOLERANCE_MB
+    toleranceMb: Int = MAX_TOLERANCE_MB,
 ): Int {
     val shapes =
         when (val inventory = inventory(job.grid.pointWorkloads(), job.tracesRoot)) {
             is Inventory.Complete -> inventory.shapes
             is Inventory.Broken -> throw IllegalArgumentException(describe(inventory))
         }
+    OutputFiles.claim(job.out, job.settings.simulator)
     val done = OutputFiles.doneKeys(job.out)
     var written = 0
 
@@ -91,12 +91,12 @@ fun searchIdealMemory(
                         logsDir = job.out.resolve("logs"),
                         increaseAfterFound = increaseAfterFound,
                         toleranceMb = toleranceMb,
-                        opendc2 = job.opendc2,
+                        runMain = job.runMain,
                     )
 
                 for (measurement in measurements) {
                     OutputFiles.writeRow(job.out, measurement)
-                    OutputFiles.writeSeries(job.out, measurement, job.opendc2)
+                    OutputFiles.writeSeries(job.out, measurement)
                     written += 1
                     logger.info { "${measurement.point.id}: ${measurement.end.label} after ${"%.1f".format(measurement.wallSeconds)} s" }
                 }
@@ -124,9 +124,8 @@ fun runReqMemProbePoint(
     logsDir: Path,
     increaseAfterFound: Boolean,
     toleranceMb: Int = MAX_TOLERANCE_MB,
-    runMain: String = RUN_MAIN,
+    runMain: String = settings.simulator.runMain,
     env: Map<String, String> = emptyMap(),
-    opendc2: Boolean = false,
 ): List<Measurement> {
     val measurements = mutableListOf<Measurement>()
     var lowHeap = 0
@@ -147,7 +146,6 @@ fun runReqMemProbePoint(
             log = logsDir.resolve("${probe.id}-$repeat.log"),
             runMain = runMain,
             env = env,
-            opendc2 = opendc2,
         )
     }
 

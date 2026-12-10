@@ -24,8 +24,12 @@ package org.opendc.bench.report
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import org.opendc.bench.grid.Collector
 import org.opendc.bench.grid.GridCheckpoint
@@ -44,6 +48,7 @@ import org.opendc.bench.probe.RecordingSummary
 import org.opendc.bench.probe.RssSample
 import org.opendc.bench.run.ExitReason
 import org.opendc.bench.run.PeakMemory
+import org.opendc.bench.run.Simulator
 import org.opendc.bench.trace.TraceShape
 import org.opendc.sdk.model.checkpoint.CheckpointModelSpec
 import org.opendc.sdk.model.failure.FailurePrefabSpec
@@ -125,6 +130,24 @@ class OutputFilesTest {
     }
 
     @Test
+    fun `the loader of a row is the one that read the trace, and OpenDC 2 has only one`() {
+        val efficient = point.copy(workload = point.workload.copy(efficient = true))
+
+        assertEquals("trace", cells(measurement()).getValue("loader"))
+        assertEquals("efficient-trace", cells(measurement(point = efficient)).getValue("loader"))
+        assertEquals("trace", cells(measurement(point = efficient, simulator = Simulator.OPENDC2)).getValue("loader"))
+    }
+
+    @Test
+    fun `the simulation CPU of a row is that of the thread its simulator simulates on`() {
+        val threads = ProcSummary(rss = emptyList(), cpuByThread = mapOf("ForkJoinPool-1-" to 2.0, "java" to 3.0), rssPeakMb = 0.0)
+        val memory = ProcessMemory.Sampled(threads)
+
+        assertEquals("2.0", cells(measurement(memory = memory)).getValue("cpu_simulation_s"))
+        assertEquals("3.0", cells(measurement(memory = memory, simulator = Simulator.OPENDC2)).getValue("cpu_simulation_s"))
+    }
+
+    @Test
     fun `a row carries the exit reason and the measured peaks`() {
         val cells = cells(measurement())
 
@@ -199,6 +222,49 @@ class OutputFilesTest {
     }
 
     @Test
+    fun `a directory takes the runs of one simulator, and says which`() {
+        assertNull(OutputFiles.simulatorOf(dir))
+
+        OutputFiles.claim(dir, Simulator.OPENDC2)
+        OutputFiles.claim(dir, Simulator.OPENDC2)
+
+        assertEquals(Simulator.OPENDC2, OutputFiles.simulatorOf(dir))
+        assertEquals("OPENDC2", Files.readString(dir.resolve(SIMULATOR_FILE)))
+        assertEquals(listOf(SIMULATOR_FILE), dir.listDirectoryEntries().map { it.fileName.toString() })
+        assertThrows(IllegalArgumentException::class.java) { OutputFiles.claim(dir, Simulator.OPENDC3) }
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX, OS.MAC)
+    fun `the mark is as readable as any other output file, for a directory that a team shares`() {
+        OutputFiles.claim(dir, Simulator.OPENDC2)
+        OutputFiles.writeRow(dir, measurement())
+
+        val row = dir.resolve(ROWS_DIR).listDirectoryEntries().single()
+        assertEquals(Files.getPosixFilePermissions(row), Files.getPosixFilePermissions(dir.resolve(SIMULATOR_FILE)))
+    }
+
+    @Test
+    fun `a mark written by hand is read in any case, and one that names no simulator is refused with its content`() {
+        Files.writeString(dir.resolve(SIMULATOR_FILE), "opendc2\n")
+        assertEquals(Simulator.OPENDC2, OutputFiles.simulatorOf(dir))
+
+        Files.writeString(dir.resolve(SIMULATOR_FILE), "OpenDC 2")
+        val refused = assertThrows(IllegalArgumentException::class.java) { OutputFiles.simulatorOf(dir) }
+
+        val message = refused.message.orEmpty()
+        assertTrue(SIMULATOR_FILE in message && "'OpenDC 2'" in message && "OPENDC3 or OPENDC2" in message, message)
+    }
+
+    @Test
+    fun `rows from before the mark existed are runs on OpenDC 3`() {
+        OutputFiles.writeRow(dir, measurement())
+
+        assertEquals(Simulator.OPENDC3, OutputFiles.simulatorOf(dir))
+        assertThrows(IllegalArgumentException::class.java) { OutputFiles.claim(dir, Simulator.OPENDC2) }
+    }
+
+    @Test
     fun `a rerun of a key replaces its row file`() {
         OutputFiles.writeRow(dir, measurement(repeat = 1))
         OutputFiles.writeRow(dir, measurement(repeat = 1))
@@ -246,9 +312,11 @@ class OutputFilesTest {
         repeat: Int = 1,
         end: RunEnd = RunEnd.Finished(simulateSeconds = 9.5),
         point: GridPoint = this.point,
+        simulator: Simulator = Simulator.OPENDC3,
     ) = Measurement(
         point = point,
         repeat = repeat,
+        simulator = simulator,
         shape = TraceShape(tasks = 50, fragments = 1000, spanSeconds = 600.0),
         activeProcessors = 2,
         predicted = Prediction(peakMemoryMb = 200.0, cpuSeconds = 30.0),
