@@ -165,62 +165,22 @@ tasks.register<JavaExec>("profile") {
 val uvSync =
     tasks.register<Exec>("uvSync") {
         group = "profiling"
-        description = "Install the plotting package's locked Python environment with uv"
+        description = "Install the locked Python environment of dcsim-lab with uv"
         commandLine("uv", "sync", "--frozen")
     }
 
-tasks.register<Exec>("plots") {
-    group = "profiling"
-    description = "Render the figures from build/profiler into build/profiler/figures"
-    dependsOn(uvSync)
-    commandLine(
-        "uv",
-        "run",
-        "dcsim-bench-plots",
-        measurements.get().asFile.path,
-        measurements.get().dir("figures").asFile.path,
-    )
-}
-
 tasks.register<Exec>("pythonTest") {
     group = "verification"
-    description = "Run the plotting package's pytest suite"
-    dependsOn(uvSync)
+    description = "Run the pytest suite of dcsim-lab, against the installed dcsim-bench"
+    dependsOn(uvSync, tasks.installDist)
+    environment("DCSIM_BENCH_HOME", layout.buildDirectory.dir("install/dcsim-bench").get().asFile.path)
     commandLine("uv", "run", "pytest")
 }
 
-val wheel = layout.buildDirectory.dir("python/wheel")
-val requirements = layout.buildDirectory.file("python/requirements.txt")
-
-val uvBuild =
-    tasks.register<Exec>("uvBuild") {
-        group = "profiling"
-        description = "Build the plotting package's wheel into build/python/wheel"
-        dependsOn(uvSync)
-        inputs.files("pyproject.toml", "uv.lock")
-        inputs.dir("src/main/python")
-        outputs.dir(wheel)
-        commandLine("uv", "build", "--wheel", "--out-dir", wheel.get().asFile.path)
-    }
-
-val uvExport =
-    tasks.register<Exec>("uvExport") {
-        group = "profiling"
-        description = "Write the plotting package's pinned dependencies to build/python/requirements.txt"
-        inputs.files("pyproject.toml", "uv.lock")
-        outputs.file(requirements)
-        commandLine(
-            "uv", "export", "--format", "requirements-txt", "--no-dev", "--no-emit-project", "--no-hashes",
-            "--output-file", requirements.get().asFile.path,
-        )
-    }
-
 tasks.register<Tar>("das5Bundle") {
     group = "profiling"
-    description = "Bundle the distribution and the plotting wheel for upload to DAS-5"
+    description = "Bundle the distribution for upload to DAS-5"
     archiveFileName.set("dcsim-bench-das5.tar")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
     from(tasks.installDist) { into("dcsim-bench") }
-    from(uvBuild) { into("dcsim-bench/python") }
-    from(uvExport) { into("dcsim-bench/python") }
 }

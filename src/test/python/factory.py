@@ -1,5 +1,3 @@
-"""Measurement rows shaped like the profiler's CSV, for tests that need a small grid."""
-
 from __future__ import annotations
 
 import math
@@ -17,7 +15,6 @@ HEADER = (
     "output_bytes,java_loading_share,java_simulating_share,java_exporting_share,java_other_share"
 )
 
-# The values of every axis of the test grid; the first value of an axis is its reference value
 AXES = {
     "hosts": (16, 64),
     "allocation_policy": ("mem", "core-mem"),
@@ -65,7 +62,6 @@ MEASURED = {
     "java_other_share": 0.05,
 }
 
-# How much longer a run takes at a value than at the reference value of the same axis
 SLOWDOWN = {
     "hosts": {64: 1.4},
     "allocation_policy": {"core-mem": 1.1},
@@ -81,7 +77,6 @@ OUTPUT_BYTES = {"ALL": 9_000_000, "HOST_ONLY": 2_000_000, "NONE": 0}
 
 
 def row(trace: str = "surf", **overrides) -> dict:
-    """One run at the reference settings unless told otherwise, named and flagged as the profiler would."""
     values = {**REFERENCE, **MEASURED, "trace": trace, **overrides}
 
     values["point"] = (
@@ -96,7 +91,6 @@ def row(trace: str = "surf", **overrides) -> dict:
 
 
 def measured(settings: dict, size: int, slower: float) -> dict:
-    """What a run of the grid measures: a setting costs the same whatever the other settings are."""
     if settings["heap_mb"] == min(AXES["heap_mb"]):
         return {"exit_code": 3, "exit_reason": "OOM", "wall_s": 2.0 * size, "simulate_s": math.nan}
 
@@ -118,7 +112,6 @@ def measured(settings: dict, size: int, slower: float) -> dict:
 
 @cache
 def product_of_axes(traces: tuple[str, ...], repeats: int) -> pd.DataFrame:
-    """Built once per shape: the tests ask for the same grid many times."""
     rows = []
 
     for size, trace in enumerate(traces, start=1):
@@ -134,27 +127,15 @@ def product_of_axes(traces: tuple[str, ...], repeats: int) -> pd.DataFrame:
 
 
 def grid_frame(traces: tuple[str, ...] = ("surf", "borg"), repeats: int = 1) -> pd.DataFrame:
-    """Every combination of the axes for each trace, each measured `repeats` times.
-
-    Each trace is larger and slower than the one before. A run at the smallest heap runs out of memory,
-    and a run under G1 fails in the simulation.
-    """
     return product_of_axes(traces, repeats).copy()
 
 
-# A search of find-min-memory, worked out by hand from IdealMemory.kt, for a trace that needs 150 MiB. From the
-# prediction of 280 MiB the bisection tries 280, 140, 210 and 175 and logs 157; then the heap rises in steps of
-# 7 MiB until it passes 1.5 times that
 SEARCH_STEPS = {280: "OK", 140: "OOM", 210: "OK", 175: "OK"}
 SEARCH_RISE = range(164, 242, 7)
 SEARCH_MINIMUM = 157
 
 
 def search_frame(traces: tuple[str, ...] = ("surf",)) -> pd.DataFrame:
-    """The runs that one search per trace leaves, each trace larger than the one before.
-
-    The run just above the minimum is the slowest, and spends the most CPU time.
-    """
     rows = []
     endings = SEARCH_STEPS | {heap: "OK" for heap in SEARCH_RISE}
 
@@ -173,20 +154,63 @@ def search_frame(traces: tuple[str, ...] = ("surf",)) -> pd.DataFrame:
 
 
 def old_format(frame: pd.DataFrame) -> pd.DataFrame:
-    """The same runs as dcsim-bench wrote them before its grid became a product of axes."""
     added_since = ["reference", "allocation_policy", "failure_model", "checkpoint_model"]
     return frame.drop(columns=added_since).assign(heap_factor=math.nan)
 
 
 def write_csv(frame: pd.DataFrame, file: Path) -> None:
-    """As the profiler writes it: the reference flag is `true` or `false`."""
     frame.assign(reference=frame["reference"].map({True: "true", False: "false"})).to_csv(file, index=False)
 
 
 def write_rows(frame: pd.DataFrame, directory: Path) -> None:
-    """One file per run under `rows`, as the profiler leaves them."""
     (directory / "rows").mkdir(exist_ok=True)
 
     for index in range(len(frame)):
         run = frame.iloc[[index]]
         write_csv(run, directory / "rows" / f"{run['point'].item()}-{run['repeat'].item()}.csv")
+
+
+DISPATCHED = {
+    "experiments.csv": """experiment,experiment_id,state,runs,estimated_simulation_s,submitted_at,note
+mix seeds 0-1,e1,succeeded,4,400.0,2026-12-19T16:00:00.000000Z,
+""",
+    "attempts.csv": """point,experiment,scenario,seed,trace,hosts,failure_model,tables,run_state,attempt,execution_id,outcome,reason,estimated_peak_memory_mb,estimated_s
+surf-h16-seed0,mix seeds 0-1,0,0,surf,16,nofail,NONE,succeeded,1,first,succeeded,,100.0,50.0
+surf-h16-seed1,mix seeds 0-1,0,1,surf,16,nofail,NONE,succeeded,1,first,succeeded,,100.0,50.0
+borg-h16-seed0,mix seeds 0-1,1,0,borg,16,nofail,SERVICE_ONLY,succeeded,1,first,failed,oom,200.0,50.0
+borg-h16-seed0,mix seeds 0-1,1,0,borg,16,nofail,SERVICE_ONLY,succeeded,2,again,succeeded,,400.0,50.0
+borg-h16-seed1,mix seeds 0-1,1,1,borg,16,nofail,SERVICE_ONLY,succeeded,1,first,failed,oom,200.0,50.0
+borg-h16-seed1,mix seeds 0-1,1,1,borg,16,nofail,SERVICE_ONLY,succeeded,2,again,succeeded,,400.0,50.0
+""",
+    "executions.csv": """execution_id,experiment,attempt,cores,memory_request_mb,time_limit_s,units,estimated_makespan_s,created_at,started_at,settled_at,state,reason,message
+again,mix seeds 0-1,2,4,2274,180,2,50.0,2026-12-19T16:02:00.000000Z,,2026-12-19T16:04:30.000000Z,succeeded,ok,
+first,mix seeds 0-1,1,6,3256,180,4,50.0,2026-12-19T16:00:06.000000Z,2026-12-19T16:00:36Z,2026-12-19T16:02:00.000000Z,failed,oom,
+""",
+    "capacity.csv": """time,total_cores,allocated_cores,total_memory_mb,allocated_memory_mb,slot_cores,slot_memory_mb,executions_queued,executions_submitted,executions_running
+2026-12-19T16:00:00.000000000Z,64,0,32768.0,0.0,16,8192.0,0,0,0
+2026-12-19T16:00:30.000000000Z,64,32,32768.0,0.0,16,8192.0,0,0,1
+2026-12-19T16:03:00.000000000Z,64,0,32768.0,0.0,16,8192.0,0,0,0
+""",
+}
+
+
+SECONDS_ALONE = {"surf": (100.0, 110.0, 120.0), "borg": (200.0, 200.0, 200.0)}
+CURRENT_MODEL_MB = {"surf": 300.0, "borg": 900.0}
+
+
+def alone_frame() -> pd.DataFrame:
+    runs = [
+        row(trace, tables="NONE", seed=seed, wall_s=seconds, predicted_heap_mb=CURRENT_MODEL_MB[trace])
+        for trace, by_seed in SECONDS_ALONE.items()
+        for seed, seconds in enumerate(by_seed)
+    ]
+    return pd.DataFrame(runs)
+
+
+def write_dispatch(directory: Path, administrator: bool = True) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for_everybody = ("experiments.csv", "attempts.csv")
+
+    for name, text in DISPATCHED.items():
+        if administrator or name in for_everybody:
+            (directory / name).write_text(text)

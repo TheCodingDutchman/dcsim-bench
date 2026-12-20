@@ -53,6 +53,7 @@ import org.opendc.bench.experiments.dispatch.dispatch
 import org.opendc.bench.experiments.searchIdealMemory
 import org.opendc.bench.grid.readUsableGrid
 import org.opendc.bench.grid.shippedPrediction
+import org.opendc.bench.launch.OutputTables
 import org.opendc.bench.launch.Recordings
 import org.opendc.bench.launch.RunSettings
 import org.opendc.bench.launch.requireLibrariesOf
@@ -313,6 +314,7 @@ private class MeasureOptions : OptionGroup() {
     private val only by option("--only").split(",").default(emptyList())
     private val histogram by option("--histogram").flag()
     private val keepRecordings by option("--keep-recordings", help = "copy each run's recording to <out>/recordings").flag()
+    private val keepOutput by option("--keep-output", help = "copy the tables that each run wrote to <out>/output").flag()
     private val maxPoints by option("--max-points").int().default(Int.MAX_VALUE)
     private val simulator by simulatorSwitch(help = "simulate the points on OpenDC 2 in place of OpenDC 3")
 
@@ -341,6 +343,7 @@ private class MeasureOptions : OptionGroup() {
                     histogram = histogram,
                     recordings = if (keepRecordings) Recordings.Keep(out.resolve("recordings")) else Recordings.Discard,
                     simulator = simulator,
+                    outputTables = if (keepOutput) OutputTables.Keep(out.resolve("output")) else OutputTables.Discard,
                 ),
             only = only.toSet(),
             maxPoints = maxPoints,

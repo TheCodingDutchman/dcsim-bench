@@ -1,15 +1,19 @@
 [project]
-name = "dcsim-bench-plots"
+name = "dcsim-lab"
 version = "0.1.0"
-description = "Figures from dcsim-bench's measurements"
+description = "Model the grids of dcsim-bench, run them locally or on DAS-5, and draw what they measured"
 requires-python = ">=3.12"
 dependencies = [
     "matplotlib>=3.9",
+    "numpy>=2",
     "pandas>=2.2",
+    "paramiko>=4",
+    "pyarrow>=18",
+    "scipy>=1.14",
 ]
 
 [project.scripts]
-dcsim-bench-plots = "dcsim_bench_plots.cli:main"
+dcsim-lab = "dcsim_lab.cli:main"
 
 [dependency-groups]
 dev = [
@@ -24,7 +28,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/main/python/dcsim_bench_plots"]
+packages = ["src/main/python/dcsim_lab"]
 
 [tool.pytest.ini_options]
 testpaths = ["src/test/python"]

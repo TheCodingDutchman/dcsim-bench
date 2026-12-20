@@ -138,6 +138,7 @@ class Opendc2ExperimentTest {
     fun `the tables that OpenDC 2 does not have are left out`() {
         assertEquals(json("""["battery", "host", "powerSource", "service", "task"]"""), filesToExport(point.copy(tables = TableSet.ALL)))
         assertEquals(json("""["host"]"""), filesToExport(point.copy(tables = TableSet.HOST_ONLY)))
+        assertEquals(json("""["service"]"""), filesToExport(point.copy(tables = TableSet.SERVICE_ONLY)))
         assertEquals(json("[]"), filesToExport(point.copy(tables = TableSet.NONE)))
     }
 

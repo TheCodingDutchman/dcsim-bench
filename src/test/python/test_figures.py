@@ -1,574 +1,390 @@
-import math
-from pathlib import Path
-from types import SimpleNamespace
+import shutil
+from dataclasses import replace
 
+import numpy as np
 import pandas as pd
 import pytest
-from factory import SEARCH_MINIMUM, SEARCH_RISE, grid_frame, old_format, row, search_frame, write_csv
-from matplotlib.image import imread
+from factory import SEARCH_RISE, alone_frame, row, search_frame, write_csv, write_dispatch
+from made_up import CURRENT_MODEL_OVER_NEED, FAILURE_MODELS, HELD_OVER_NEED, NEED_UNDER_FAILURES_OVER_NEED
 
-from dcsim_bench_plots import cli, figures
-from dcsim_bench_plots.data import Dataset, derive, reference_points
-from dcsim_bench_plots.figures import (
-    components,
-    composition,
-    cores,
-    export,
-    failures,
-    fit,
-    footprint,
-    headroom,
-    heap,
-    heap_matrix,
-    memory,
-    minimum,
+from dcsim_lab import cli, experiments, style
+from dcsim_lab.figures import (
+    catalogue,
+    failure_models,
+    hosts,
+    memory_held,
+    packing,
+    real_traces,
     slowdown,
-    throughput,
-    timeline,
-    topology,
+    terms,
+    total_time,
 )
+from dcsim_lab.heap_model import CHOSEN, VARIANTS
+from dcsim_lab.results import Store
+from dcsim_lab.study import HeapStudy
 
-SHARES = {"LOADING": 0.15, "SIMULATING": 0.55, "COLLECTING": 0.05, "WRITING": 0.2, "OTHER": 0.05}
+EVERY_FIGURE = [figure for figures in catalogue.OF_EXPERIMENT.values() for figure in figures]
 
-# Two figures draw only the runs of searches, and composition needs histograms; the plain dataset has neither
-OF_SEARCHES = [minimum, slowdown]
-WITHOUT_HISTOGRAMS = [figure for figure in figures.ALL if figure.NAME != "composition" and figure not in OF_SEARCHES]
 
+@pytest.mark.parametrize("figure", EVERY_FIGURE, ids=lambda figure: figure.NAME)
+def test_every_figure_is_drawn_as_a_pdf_and_a_png(figure, study, tmp_path):
+    assert catalogue.draw([figure], study, tmp_path)
 
-def dataset(histograms: dict | None = None, repeats: int = 1) -> Dataset:
-    measurements = derive(grid_frame(repeats=repeats))
+    assert (tmp_path / f"{figure.NAME}.pdf").stat().st_size > 0 and (tmp_path / f"{figure.NAME}.png").stat().st_size > 0
 
-    timeline = pd.DataFrame(
-        {
-            "t_s": [0.0, 1.0, 2.0, 3.0],
-            "kind": ["rss", "heap_after_gc", "rss", "heap_after_gc"],
-            "mb": [120.0, 60.0, 400.0, 150.0],
-        }
-    )
-    timelines = {f"{point}-1": timeline for point in reference_points(measurements)["point"]}
 
-    shares = pd.DataFrame({"component": list(SHARES), "share": list(SHARES.values())})
-    components = {f"{point}-1": shares for point in measurements["point"].unique()}
+@pytest.mark.parametrize("figure", EVERY_FIGURE, ids=lambda figure: figure.NAME)
+def test_every_figure_reads_parts_that_exist(figure):
+    assert [part.name for name in figure.PARTS for part in experiments.parts_named(name)] == list(figure.PARTS)
 
-    return Dataset(measurements, timelines, {}, components, histograms or {})
 
+def test_every_experiment_has_its_figures():
+    assert list(catalogue.OF_EXPERIMENT) == [experiment.name for experiment in experiments.ALL]
+    of_the_shape = [figure.NAME for figure in catalogue.OF_EXPERIMENT["model-shape"]]
+    assert of_the_shape == ["failure-models", "memory-held", "slowdown", "hosts", "terms"]
+    assert [figure.NAME for figure in catalogue.OF_EXPERIMENT["model-evaluation"]] == ["real-traces"]
+    assert [figure.NAME for figure in catalogue.OF_EXPERIMENT["dispatcher"]] == ["packing", "total-time"]
 
-@pytest.mark.parametrize("figure", WITHOUT_HISTOGRAMS, ids=lambda figure: figure.NAME)
-def test_every_figure_renders_a_pdf_and_a_png(figure, tmp_path):
-    path = figure.render(dataset(), tmp_path)
 
-    assert path is not None
-    assert path.suffix == ".pdf" and path.exists()
-    assert path.with_suffix(".png").exists()
+def test_the_needs_under_failures_are_those_of_the_example_traces_from_the_rarest_failures_on(study):
+    needs = failure_models.needs_gib(study.store.measurements("min-memory"))
 
+    assert set(needs.index) == set(style.EXAMPLE_TRACES) and needs["nofail"].is_monotonic_increasing
+    assert list(needs.columns) == ["nofail", *FAILURE_MODELS]
+    assert (needs[FAILURE_MODELS[-1]] / needs["nofail"]).round(2).eq(NEED_UNDER_FAILURES_OVER_NEED).all()
+    assert needs[FAILURE_MODELS[0]].equals(needs["nofail"])
 
-@pytest.mark.parametrize("figure", WITHOUT_HISTOGRAMS, ids=lambda figure: figure.NAME)
-def test_every_figure_renders_when_points_were_repeated(figure, tmp_path):
-    assert figure.render(dataset(repeats=2), tmp_path) is not None
 
+def test_the_needs_under_failures_leave_out_a_failure_model_that_one_trace_was_not_searched_under(study):
+    searched = study.store.measurements("min-memory")
+    one_search_less = searched[~((searched["trace"] == "surf") & (searched["failure_model"] == FAILURE_MODELS[0]))]
 
-def test_composition_is_skipped_without_histograms(tmp_path):
-    assert composition.render(dataset(), tmp_path) is None
+    assert list(failure_models.needs_gib(one_search_less).columns) == ["nofail", *FAILURE_MODELS[1:]]
 
 
-def test_composition_groups_jvm_array_descriptors_with_the_fragments():
-    histogram = pd.DataFrame(
-        {
-            "class": ["[J", "[D", "[Ljava.lang.Object;", "org.opendc.simulator.compute.workload.trace.TraceFragment"],
-            "count": [1, 1, 1, 1],
-            "bytes": [100, 50, 10, 5],
-        }
-    )
+def test_a_need_that_no_failure_model_moves_is_one_number_and_any_other_is_a_range():
+    assert failure_models.range_label(pd.Series([2.2, 2.2, 2.2])) == "2.2"
+    assert failure_models.range_label(pd.Series([2.21, 2.62, 2.4])) == "2.2–2.6"
 
-    groups = composition.heap_groups(histogram)
 
-    assert groups["fragment arrays"] == 155
-    assert groups["other"] == 10
+def test_the_failure_models_are_ticked_where_the_hours_between_failures_pass_a_round_number():
+    ticks = failure_models.ticks_at_round_hours(["Lanl05Exp", "Ldns04Exp", "G5k06Exp", "Overnet03Exp"], np.arange(4.0))
 
+    assert ticks == {0.5: "1,000", 1.5: "100", 2.5: "10"}
 
-def test_composition_shares_the_listed_heap_among_the_kinds():
-    histogram = pd.DataFrame({"class": ["[J", "[B"], "count": [1, 1], "bytes": [300, 100]})
-    stems = [f"{point}-1" for point in reference_points(derive(grid_frame()))["point"]]
 
-    table = composition.heap_shares(dataset({stem: histogram for stem in stems}))
+def test_memory_is_held_under_the_smallest_and_the_largest_heap_that_every_example_trace_finished_under(study):
+    needed = memory_held.needed_gib(study.store.measurements("min-memory"))
+    held = memory_held.held_gib(study.store.measurements("heap-sweep"))
 
-    assert table.loc["surf", "fragment arrays"] == 75.0
-    assert table.loc["surf", "byte arrays"] == 25.0
-    assert table.loc["surf", "export"] == 0.0
+    needs, smaller, larger = memory_held.bars(needed, held)
 
-
-def test_cores_reads_each_trace_at_its_reference_point():
-    table = cores.cores_by_group(derive(grid_frame(("surf",))))
-
-    assert list(table.index) == ["surf"]
-    assert table.loc["surf", "cpu_simulation_s"] == 5.0 / 5.0, "a slower run off the reference point would lower it"
-    assert table.loc["surf", "cpu_gc_s"] == 2.0 / 5.0
-
-
-def test_export_points_keep_the_interval_and_table_axes_only():
-    points = export.export_points(derive(grid_frame(("surf",))))
-
-    assert set(points["hosts"]) == {16}, (
-        "a host point grows the simulation as well, so it says nothing about export alone"
-    )
-    assert set(points["export_interval_s"]) == {60, 300}
-
-
-def test_export_settings_run_from_no_export_to_the_finest_interval():
-    points = export.export_points(derive(grid_frame(("surf",))))
-
-    assert export.ordered_settings(points) == [
-        "no export",
-        "host table, 5 min",
-        "all tables, 5 min",
-        "all tables, 1 min",
-    ]
-
-
-def test_fit_divides_the_prediction_by_the_measured_time_and_the_needed_heap_of_each_setting():
-    runs = [
-        row(heap_mb=4096, wall_s=5.0, heap_after_gc_peak_mb=150.0),
-        row(heap_mb=1024, wall_s=6.0, heap_after_gc_peak_mb=120.0),
-        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
-        row(tables="NONE", exit_reason="SIMULATION_ERROR", exit_code=21),
-        row(sample_fraction=0.1),
-    ]
-
-    table = fit.predicted_over_measured(derive(pd.DataFrame(runs)))
-
-    assert len(table) == 1, "a failed run has no measurement, and a sampled run spins on duplicate tasks"
-    setting = table.iloc[0]
-    assert setting["time_ratio"] == pytest.approx(21.0 / 5.5), "the median of the finished runs"
-    assert setting["heap_ratio"] == pytest.approx(280.0 / 120.0), "a roomier heap leaves garbage in its peak"
-    assert setting["exporting"] and not setting["censored"]
-
-
-def test_fit_keeps_a_setting_killed_at_the_time_limit_as_a_censored_time_without_a_heap():
-    killed_run = row(export_interval_s=60, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0)
-    frame = derive(pd.DataFrame([row(), killed_run]))
-
-    table = fit.predicted_over_measured(frame)
-    killed = table[table["censored"]].iloc[0]
-
-    assert len(table) == 2
-    assert killed["time_ratio"] == pytest.approx(21.0 / 1800.0) and math.isnan(killed["heap_ratio"])
-
-
-def test_fit_takes_the_needed_heap_of_a_search_from_the_smallest_heap_that_finished():
-    table = fit.predicted_over_measured(searched(("surf",)).measurements)
-
-    assert table["heap_ratio"].item() == pytest.approx(280 / 175), "the bisection finished at 280, 210 and 175"
-    assert not table["exporting"].item()
-
-
-def test_fit_is_skipped_without_a_finished_run_of_a_whole_trace(tmp_path):
-    frame = derive(
-        pd.DataFrame(
-            [
-                row(exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0),
-                row(sample_fraction=0.1),
-            ]
-        )
-    )
-
-    assert fit.render(Dataset(frame, {}, {}, {}, {}), tmp_path) is None
-
-
-def test_failures_divide_the_wall_time_by_that_of_the_reference_failure_model():
-    runs = [
-        row(heap_mb=4096, wall_s=10.0),
-        row(heap_mb=1024, wall_s=12.0),
-        row(heap_mb=4096, failure_model="g5k", wall_s=22.0),
-        row(heap_mb=1024, failure_model="g5k", wall_s=22.0),
-        row(heap_mb=256, failure_model="g5k", exit_reason="OOM", exit_code=3, wall_s=2.0),
-        row(tables="NONE", wall_s=5.0),
-        row(tables="NONE", failure_model="g5k", wall_s=2.5),
-        row(hosts=64, failure_model="g5k", wall_s=9.0),
-    ]
-
-    table = failures.wall_by_failure(derive(pd.DataFrame(runs))).set_index(["hosts", "tables"])
-
-    assert set(table["failure_model"]) == {"g5k"}, "the reference failure model has no cell of its own"
-    assert table.loc[(16, "ALL"), "ratio"] == pytest.approx(22.0 / 11.0), "the medians over the heaps that finished"
-    assert table.loc[(16, "NONE"), "ratio"] == pytest.approx(0.5)
-    assert (64, "ALL") not in table.index, "without a run under the reference failure model there is no ratio"
-
-
-def test_failures_name_a_prefab_with_the_hours_between_its_failures():
-    assert failures.model_labels(["Lanl05Exp", "g5k"]) == ["Lanl05Exp, 1,780 h", "g5k"]
-
-
-def test_failures_are_skipped_for_a_grid_with_one_failure_model(tmp_path):
-    frame = grid_frame()
-    one_model = derive(frame[frame["failure_model"] == "nofail"])
-
-    assert failures.render(Dataset(one_model, {}, {}, {}, {}), tmp_path) is None
-
-
-def test_components_pairs_each_trace_with_and_without_export_where_a_recording_was_read():
-    table = components.component_shares(dataset()).set_index(["trace", "exporting"])
-
-    assert set(table.index) == {("surf", True), ("surf", False), ("borg", True), ("borg", False)}
-    assert table.loc[("surf", True), "WRITING"] == 0.2 and table.loc[("surf", False), "COLLECTING"] == 0.05
-    assert (table.sum(axis=1) - 1.0).abs().max() < 1e-9
-
-
-def test_components_skips_a_run_without_a_recording():
-    data = dataset()
-    data.components.clear()
-
-    assert components.component_shares(data).empty
-    assert components.render(data, Path("unused")) is None
-
-
-def test_throughput_pairs_each_trace_with_and_without_export():
-    table = throughput.rates(derive(grid_frame(("surf",)))).set_index("exporting")
-
-    assert table.loc[True, "days_per_s"] == pytest.approx(7.0 / 5.0)
-    assert table.loc[False, "days_per_s"] == pytest.approx(7.0 / 3.5)
-    assert table.loc[True, "fragments_per_s"] == pytest.approx(2_323_475 / 5.0)
-
-
-def test_cli_renders_the_other_figures_when_one_fails(tmp_path, monkeypatch, capsys):
-    write_csv(grid_frame(), tmp_path / "measurements.csv")
-    rendered = []
-    broken = SimpleNamespace(NAME="broken", render=lambda data, out: 1 / 0)
-    fine = SimpleNamespace(NAME="fine", render=lambda data, out: rendered.append(out) or out / "fine.pdf")
-    monkeypatch.setattr(cli, "ALL", (broken, fine))
-
-    status = cli.main([str(tmp_path), str(tmp_path / "figures")])
-
-    assert status == 1
-    assert rendered == [tmp_path / "figures"]
-    assert "ZeroDivisionError" in capsys.readouterr().err
-
-
-def test_cli_refuses_the_measurements_of_an_older_dcsim_bench_in_plain_words(tmp_path, capsys):
-    old_format(grid_frame().head(3)).to_csv(tmp_path / "measurements.csv", index=False)
-
-    status = cli.main([str(tmp_path), str(tmp_path / "figures")])
-
-    printed = capsys.readouterr().err
-    assert status == 1
-    assert "older dcsim-bench" in printed and "Traceback" not in printed
-
-
-def test_cli_refuses_a_directory_that_mixes_grids_once_and_in_plain_words(tmp_path, capsys):
-    write_csv(pd.DataFrame([row(), row(hosts=64, reference=True)]), tmp_path / "measurements.csv")
-
-    status = cli.main([str(tmp_path), str(tmp_path / "figures")])
-
-    printed = capsys.readouterr().err
-    assert status == 1
-    assert printed.count("output directory of its own") == 1 and "Traceback" not in printed
-
-
-def test_composition_renders_from_a_histogram(tmp_path):
-    histogram = pd.DataFrame(
-        {
-            "class": [
-                "org.opendc.simulator.compute.workload.trace.TraceFragment",
-                "long[]",
-                "org.opendc.simulator.compute.SimHost",
-                "int[]",
-            ],
-            "count": [1000, 50, 10, 500],
-            "bytes": [48_000, 8_000_000, 20_000, 200_000],
-        }
-    )
-    stems = [f"{point}-1" for point in reference_points(derive(grid_frame()))["point"]]
-
-    path = composition.render(dataset({stem: histogram for stem in stems}), tmp_path)
-
-    assert path is not None and path.exists()
-
-
-def test_headroom_measures_unused_predicted_heap_over_serial_uncapped_runs():
-    frame = derive(
-        pd.DataFrame(
-            [
-                row(collector="SERIAL", heap_after_gc_peak_mb=210.0),
-                row(collector="SERIAL", repeat=2, heap_after_gc_peak_mb=140.0),
-                row(heap_after_gc_peak_mb=20.0),
-                row(collector="G1", heap_after_gc_peak_mb=20.0),
-                row(collector="SERIAL", heap_mb=1024, heap_after_gc_peak_mb=20.0),
-                row(
-                    collector="SERIAL",
-                    repeat=3,
-                    exit_code=21,
-                    exit_reason="SIMULATION_ERROR",
-                    heap_after_gc_peak_mb=20.0,
-                ),
-                row("borg", collector="SERIAL", heap_after_gc_peak_mb=350.0),
-            ]
-        )
-    )
-
-    shares = headroom.unused_share(frame)
-
-    ignored = "the JVM's own choice, G1, a smaller heap and a failed run say nothing about the need"
-    assert shares["surf"] == pytest.approx(37.5), ignored
-    assert shares["borg"] == pytest.approx(-25.0), "a trace that needed more than predicted goes below zero"
-
-
-def test_footprint_pairs_live_heap_with_resident_memory_per_collector():
-    frame = derive(
-        pd.DataFrame(
-            [
-                row(),
-                row(collector="SERIAL", heap_after_gc_peak_mb=150.0, rss_peak_mb=600.0),
-                row(collector="G1", heap_after_gc_peak_mb=160.0, rss_peak_mb=6000.0),
-            ]
-        )
-    )
-
-    table = footprint.resident_and_live(frame).set_index("collector")
-
-    assert list(table.index) == ["SERIAL", "G1"], "the JVM's own choice is not a collector of its own"
-    assert table.loc["G1", "resident_mb"] == 6000.0 and table.loc["G1", "live_mb"] == 160.0
-    assert table.loc["SERIAL", "resident_mb"] == 600.0
-    assert table.loc["SERIAL", "ratio"] == 4.0 and table.loc["G1", "ratio"] == 37.5
-
-
-def test_footprint_draws_the_parallel_collector_too(tmp_path):
-    frame = derive(pd.DataFrame([row(), row(collector="PARALLEL", heap_after_gc_peak_mb=150.0, rss_peak_mb=450.0)]))
-
-    table = footprint.resident_and_live(frame)
-
-    assert list(table["collector"]) == ["PARALLEL"] and table["ratio"].iloc[0] == 3.0
-    assert footprint.render(Dataset(frame, {}, {}, {}, {}), tmp_path) is not None, "a grid may name any collector"
-
-
-def test_topology_keeps_the_host_axis_in_host_order():
-    table = topology.time_by_hosts(derive(grid_frame(("surf",))))
-
-    assert list(table["hosts"]) == [16, 64]
-    assert list(table["wall_s"]) == [5.0, 7.0]
-    assert table["finished"].all()
-
-
-def test_topology_and_export_keep_a_killed_run_flagged_and_drop_other_failures():
-    frame = derive(
-        pd.DataFrame(
-            [
-                row(),
-                row(hosts=64, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0, output_bytes=0),
-                row(hosts=256, exit_reason="OOM", exit_code=3, wall_s=2.0, output_bytes=0),
-                row(export_interval_s=60, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0, output_bytes=0),
-            ]
-        )
-    )
-
-    hosts = topology.time_by_hosts(frame)
-    settings = export.export_points(frame)
-
-    assert list(hosts["hosts"]) == [16, 64] and list(hosts["finished"]) == [True, False]
-    finished = settings.set_index("setting")["finished"]
-    assert set(settings["setting"]) == {"all tables, 5 min", "all tables, 1 min"}
-    assert finished["all tables, 5 min"] and not finished["all tables, 1 min"]
-
-
-def test_heap_follows_each_trace_from_its_smallest_heap_to_its_largest():
-    table = heap.time_by_heap(derive(grid_frame()))
-
-    surf = table[table["trace"] == "surf"]
-    assert list(table["trace"]) == ["borg"] * 3 + ["surf"] * 3
-    assert list(table["heap_mb"]) == [256, 1024, 4096] * 2, "the heap axis alone: every other setting stays put"
-    assert list(surf["wall_s"]) == [2.0, 6.0, 5.0]
-    assert list(surf["gc_pause_s"].iloc[1:]) == pytest.approx([1.2, 0.3])
-
-
-def test_heap_marks_a_run_that_ran_out_of_memory_or_was_killed_and_drops_other_failures():
-    frame = derive(
-        pd.DataFrame(
-            [
-                row(),
-                row(heap_mb=1024, exit_reason="SIMULATION_ERROR", exit_code=21),
-                row(heap_mb=512, exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0),
-                row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
-            ]
-        )
-    )
-
-    table = heap.time_by_heap(frame)
-
-    assert list(table["heap_mb"]) == [256, 512, 4096]
-    assert list(table["exit_reason"]) == ["OOM", "TIMEOUT", "OK"]
-    assert list(table["wall_s"]) == [2.0, 1800.0, 5.0]
-    assert list(table["gc_pause_s"].isna()) == [True, True, False], "an unfinished run has no whole pause time"
-
-
-def test_heap_sizes_are_labelled_in_the_largest_unit_that_fits():
-    labels = [heap.heap_label(megabytes) for megabytes in (256, 1000, 1024, 1536, 4096, 65536)]
-
-    assert labels == ["256M", "1000M", "1G", "1.5G", "4G", "64G"]
-
-
-def test_heap_is_skipped_when_one_heap_size_was_measured(tmp_path):
-    frame = grid_frame()
-    one_heap = derive(frame[frame["heap_mb"] == 4096])
-
-    assert heap.render(Dataset(one_heap, {}, {}, {}, {}), tmp_path) is None
-
-
-def test_heap_keeps_its_shape_when_a_run_without_collections_meets_pauses_decades_apart(tmp_path):
-    runs = [row(gc_pause_s=0.0), row(heap_mb=1024, gc_pause_s=0.4), row(heap_mb=256, gc_pause_s=60.0)]
-    frame = derive(pd.DataFrame(runs))
-
-    path = heap.render(Dataset(frame, {}, {}, {}, {}), tmp_path)
-
-    height, width = imread(path.with_suffix(".png")).shape[:2]
-    assert height < width, "a mark at zero has no place on a logarithmic axis and stretches the picture down to it"
-
-
-def test_timeline_names_the_traces_whose_reference_run_was_killed():
-    frame = derive(pd.DataFrame([row(), row("borg", exit_reason="TIMEOUT", exit_code=137, wall_s=1800.0)]))
-
-    assert timeline.killed_references(Dataset(frame, {}, {}, {}, {})) == {"borg"}
-
-
-def test_timeline_drops_the_resident_sample_read_after_the_process_exited():
-    series = pd.DataFrame(
-        {
-            "t_s": [0.0, 1.0, 2.0, 2.2],
-            "kind": ["rss", "heap_after_gc", "rss", "rss"],
-            "mb": [100.0, 60.0, 400.0, 0.0],
-        }
-    )
-
-    cleaned = timeline.without_exit_sample(series)
-
-    assert list(cleaned["mb"]) == [100.0, 60.0, 400.0]
-
-
-def searched(traces: tuple[str, ...] = ("surf", "borg")) -> Dataset:
-    return Dataset(derive(search_frame(traces)), {}, {}, {}, {})
-
-
-@pytest.mark.parametrize("figure", [*OF_SEARCHES, memory], ids=lambda figure: figure.NAME)
-def test_the_figures_of_a_search_render_a_pdf_and_a_png(figure, tmp_path):
-    path = figure.render(searched(), tmp_path)
-
-    assert path is not None and path.exists()
-    assert path.with_suffix(".png").exists()
-
-
-@pytest.mark.parametrize("figure", OF_SEARCHES, ids=lambda figure: figure.NAME)
-def test_the_figures_of_a_search_are_skipped_for_a_grid(figure, tmp_path):
-    assert figure.render(dataset(), tmp_path) is None
-
-
-def test_minimum_gathers_the_searches_of_a_trace_and_hosts_into_one_row():
-    # A second search of surf, with failures: from 280 it tries 140, 210 and 245, and logs 227
-    needs_more = {280: "OK", 140: "OOM", 210: "OOM", 245: "OK"}
-    with_failures = [
-        row("surf", heap_mb=heap, tables="NONE", failure_model="g5k", exit_reason=ending)
-        for heap, ending in needs_more.items()
-    ]
-    frame = derive(pd.concat([search_frame(("surf", "borg")), pd.DataFrame(with_failures)]))
-
-    rows = minimum.search_rows(frame).set_index("label")
-
-    assert list(rows.index) == ["surf, 16 hosts", "borg, 16 hosts"], "the smallest trace comes first"
-    assert rows.loc["surf, 16 hosts", ["searches", "lowest_mb", "highest_mb"]].tolist() == [2, SEARCH_MINIMUM, 227]
-    assert rows.loc["surf, 16 hosts", "closest"] == pytest.approx(280 / 227)
-    assert rows.loc["surf, 16 hosts", "farthest"] == pytest.approx(280 / SEARCH_MINIMUM)
-    assert rows.loc["borg, 16 hosts", "searches"] == 1
-
-
-def test_minimum_marks_each_heap_once_for_every_way_a_run_under_it_ended():
-    tried = minimum.heaps_tried(searched(("surf",)).measurements)
-
-    assert len(tried) == len(tried.drop_duplicates(["heap_mb", "exit_reason"]))
-    assert set(tried.loc[tried["exit_reason"] == "OOM", "heap_mb"]) == {140}
+    assert [group.label for group in (needs, smaller, larger)] == ["Needed", "Held, heap of 8 GiB", "Held, heap of 46.9 GiB"]
+    assert set(needs.memory.index) == set(style.EXAMPLE_TRACES)
+    assert (smaller.memory["median"] / needs.memory["min"]).round(2).eq(HELD_OVER_NEED).all()
+    assert (larger.memory["median"] / smaller.memory["median"]).round(2).eq(round(48000 / 8192, 2)).all()
+    assert (needs.memory["max"] / needs.memory["min"]).round(2).eq(NEED_UNDER_FAILURES_OVER_NEED).all()
 
 
 def test_slowdown_measures_each_run_against_the_run_at_the_prediction():
-    table = slowdown.costs(searched(("surf",)).measurements)
+    table = slowdown.costs(search_frame(("surf",)))
 
     by_heap = table.set_index("heap_mb")
-    assert by_heap.loc[280, "wall_ratio"] == 1.0 and by_heap.loc[280, "cpu_ratio"] == 1.0
+    assert by_heap.loc[280, "wall_ratio"] == 1.0
     assert by_heap.loc[164, "wall_ratio"] == pytest.approx(6.0 / 5.0)
-    assert by_heap.loc[164, "cpu_ratio"] == pytest.approx(30.0 / 12.0)
     assert by_heap.loc[140, "exit_reason"] == "OOM" and by_heap.loc[140, "heap_vs_smallest"] < 1
     assert by_heap.loc[min(SEARCH_RISE), "heap_vs_smallest"] == 1.0, "the smallest heap that finished"
 
 
 def test_slowdown_takes_the_median_over_the_searches_at_each_step_of_the_heap():
-    steps = slowdown.typical_costs(slowdown.costs(searched(("surf",)).measurements))
+    steps = slowdown.typical_costs(slowdown.costs(search_frame(("surf",))))
 
     first = steps.iloc[0]
     assert first["step"] == 1.0 and first["searches"] == 1
-    assert first["wall_ratio_median"] == pytest.approx(6.0 / 5.0)
-    assert first["cpu_ratio_median"] == pytest.approx(30.0 / 12.0)
-    assert steps["step"].max() <= slowdown.FARTHEST + slowdown.STEP, "beyond it a search has only its roomiest run"
-    assert slowdown.slowed_traces(steps) == ["surf"]
+    assert first["median"] == pytest.approx(6.0 / 5.0)
+    largest_step = slowdown.LARGEST_HEAP_OVER_MINIMUM + slowdown.HEAP_STEP_OVER_MINIMUM
+    assert steps["step"].max() <= largest_step, "beyond it a search has only its roomiest run"
 
 
-def test_memory_takes_the_median_and_range_over_the_finished_runs_of_a_trace_and_heap():
-    runs = [
-        row(heap_mb=4096, rss_peak_mb=600.0),
-        row(heap_mb=4096, hosts=64, rss_peak_mb=900.0),
-        row(heap_mb=4096, hosts=128, rss_peak_mb=700.0),
-        row(heap_mb=1024, rss_peak_mb=300.0),
-        row(heap_mb=256, exit_reason="OOM", exit_code=3, rss_peak_mb=280.0),
-        row("borg", heap_mb=4096, rss_peak_mb=800.0),
-    ]
+def test_slowdown_names_every_number_of_hosts_of_a_trace_that_a_heap_at_the_need_slows_by_half_or_more():
+    steps = pd.DataFrame(
+        {
+            "trace": ["borg_week", "borg_week", "borg_week", "surf", "surf"],
+            "hosts": [500, 500, 1534, 277, 277],
+            "step": [1.0, 1.05, 1.0, 1.0, 1.05],
+            "median": [1.5, 1.2, 1.2, 1.4, 1.0],
+        }
+    )
 
-    table = memory.memory_by_heap(derive(pd.DataFrame(runs))).set_index(["trace", "heap_mb"])
-
-    assert list(table.index) == [("surf", 1024), ("surf", 4096)], "a failed run and a trace with one heap say nothing"
-    resident = table.loc[("surf", 4096), ["rss_peak_mb_median", "rss_peak_mb_min", "rss_peak_mb_max"]]
-    assert resident.tolist() == [700.0, 600.0, 900.0]
+    assert slowdown.named_pairs(steps) == [("borg_week", 500), ("borg_week", 1534)]
 
 
-def test_memory_draws_the_minimum_of_a_trace_only_where_it_was_searched():
-    minimums = memory.minimum_by_trace(searched().measurements)
-
-    assert minimums.to_dict() == {"borg": SEARCH_MINIMUM, "surf": SEARCH_MINIMUM}
-    assert memory.minimum_by_trace(derive(grid_frame())).empty
-
-
-def test_heap_matrix_compares_each_run_with_the_median_of_its_row():
-    runs = [
-        row(heap_mb=4096, wall_s=10.0),
-        row(heap_mb=1024, wall_s=12.0),
-        row(heap_mb=512, wall_s=40.0),
-        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
-        row(heap_mb=4096, tables="NONE", wall_s=1.0),
-    ]
-
-    table = heap_matrix.wall_by_heap(derive(pd.DataFrame(runs))).set_index(["tables", "heap_mb"])
-
-    assert list(table.index) == [("ALL", 4096), ("ALL", 1024), ("ALL", 512), ("ALL", 256)], "one heap is not a row"
-    assert table.loc[("ALL", 512), "row_wall_s"] == 12.0, "the median of the finished runs alone"
-    assert table.loc[("ALL", 512), "ratio"] == pytest.approx(40.0 / 12.0)
-    assert math.isnan(table.loc[("ALL", 256), "ratio"])
+def test_slowdown_names_a_trace_by_how_its_hosts_provision_it_and_by_their_number_where_that_is_not_known():
+    assert slowdown.label("borg_week", 500) == "Industry trace, under-provisioned"
+    assert slowdown.label("borg_week", 1534) == "Industry trace, well-provisioned"
+    assert slowdown.label("surf", 277) == "Academic trace, 277 hosts"
 
 
-def test_heap_matrix_gathers_the_settings_of_a_trace_and_hosts_into_one_row():
-    runs = [
-        row(heap_mb=4096, wall_s=10.0),
-        row(heap_mb=1024, wall_s=12.0),
-        row(heap_mb=256, exit_reason="OOM", exit_code=3, wall_s=2.0),
-        row(heap_mb=4096, tables="NONE", wall_s=4.0),
-        row(heap_mb=1024, tables="NONE", wall_s=8.0),
-        row(heap_mb=256, tables="NONE", exit_reason="OOM", exit_code=3, wall_s=2.0),
-    ]
-    frame = derive(pd.DataFrame(runs))
-    table = heap_matrix.wall_by_heap(frame)
+def test_the_legend_of_slowdown_has_three_words_at_most_in_each_entry(study):
+    legend = slowdown.render(study).axes[0].get_legend()
 
-    cells = heap_matrix.cells(table).set_index("heap_mb")
-    rows = heap_matrix.rows_in_order(table, frame)
-
-    assert cells.loc[1024, ["points", "finished"]].tolist() == [2, 2]
-    assert cells.loc[1024, "ratio"] == pytest.approx((12.0 / 11.0 + 8.0 / 6.0) / 2), "the median of both settings"
-    assert cells.loc[256, "finished"] == 0 and cells.loc[256, "ending"] == "OOM"
-    assert pd.isna(cells.loc[4096, "ending"]), "every run under this heap finished"
-    assert list(rows["label"]) == ["surf, 16 hosts"]
-    assert rows.loc[0, ["fastest_s", "slowest_s"]].tolist() == [6.0, 11.0]
-    assert rows.loc[0, "slowest_ratio"] == pytest.approx(8.0 / 6.0)
+    assert all(len(text.get_text().split()) <= 3 for text in legend.get_texts())
+    assert slowdown.BAND_LABEL == "10th–90th percentile"
 
 
-def test_heap_matrix_is_skipped_for_a_search(tmp_path):
-    assert heap_matrix.render(searched(), tmp_path) is None
+def test_the_need_of_a_trace_of_few_tasks_is_given_on_each_number_of_hosts_under_the_efficient_loader(study):
+    searched = hosts.needs_by_hosts(study.needs)
+
+    assert list(searched["hosts"]) == [7, 625, 6250, 25000] and searched["efficient"].all()
+    assert set(searched["tasks"]) == {100} and searched["need_mb"].is_monotonic_increasing
+
+
+def test_without_its_hosts_term_the_formula_predicts_the_same_memory_on_any_number_of_hosts(study):
+    searched = hosts.needs_by_hosts(study.needs)
+
+    predicted = hosts.predictions(study, searched, searched["hosts"].to_numpy(dtype=float))
+
+    assert (predicted["formula"] / searched["need_mb"]).between(0.9, 1.1).all()
+    assert predicted["without_hosts"].nunique() == 1
+    assert predicted["without_hosts"].iloc[-1] < 0.5 * searched["need_mb"].iloc[-1], "far too little on 25,000 hosts"
+    assert predicted["without_hosts"].iloc[0] == pytest.approx(predicted["formula"].iloc[0], rel=0.01), "and right on seven"
+
+
+def test_the_terms_are_judged_on_unseen_families(study):
+    ratios = terms.unseen_ratios(study.shaped)
+
+    assert list(ratios.columns) == terms.STEPS and len(ratios) == len(study.rows)
+    assert set(terms.NOT_DRAWN) < set(VARIANTS), "the tables keep what the figure leaves out"
+    assert not set(terms.NOT_DRAWN) & set(terms.STEPS)
+    assert ratios[CHOSEN].between(0.9, 1.1).all()
+
+
+def test_the_accuracy_of_a_step_is_the_share_of_its_unseen_predictions_within_ten_percent():
+    ratios = pd.DataFrame({"first": [0.5, 0.95, 1.05, 1.2], "final": [0.92, 1.0, 1.0, 1.09]})
+
+    assert terms.accuracy(ratios).to_dict() == {"first": 0.5, "final": 1.0}
+
+
+def test_the_terms_are_drawn_with_a_plain_axis_and_a_short_legend(study):
+    figure = terms.render(study)
+
+    written = [text.get_text() for text in figure.axes[0].texts]
+    assert figure.axes[0].get_xlabel() == "Predicted ÷ required memory"
+    assert set("ABCDE") <= set(written) and "F" not in written, "a row has a letter, and the caption names its step"
+    assert not set(VARIANTS) & set(written)
+
+    letters = [text for text in figure.axes[0].texts if text.get_text() in set("ABCDE")]
+    circles = [line for line in figure.axes[0].lines if line.get_markersize() == terms.CIRCLE["markersize"]]
+    assert {text.get_color() for text in letters} == {"white"} and {line.get_markerfacecolor() for line in circles} == {"black"}
+    assert len(circles) == len(letters) == 5
+    assert [text.get_text() for text in figure.legends[0].get_texts()] == ["Final model", "Earlier step", "Accurate: within 10%"]
+
+
+def test_the_steps_are_lettered_from_the_first_to_the_final_model():
+    lettered = terms.letters(terms.STEPS)
+
+    assert list(lettered) == list("ABCDE")
+    assert lettered["A"] == "a cost per fragment and per task" and lettered["B"] == "+ tasks alive and running"
+    assert lettered["C"] == "+ hosts" and lettered["D"] == "the larger of the two phases"
+    assert lettered["E"] == "JVM arrays optimizations considered"
+
+
+def test_the_terms_fit_one_column_and_are_about_square(study):
+    width, height = terms.render(study).get_size_inches()
+
+    assert width == style.COLUMN and 0.9 <= height / width <= 1.1
+
+
+def test_the_terms_come_with_the_numbers_of_the_fit(study):
+    assert cli.main(["figures", "model-shape/terms", "--results", str(study.store.root)]) == 0
+
+    tables = study.store.tables("model-shape")
+    assert {file.name for file in tables.glob("*.csv")} == {"weights.csv", "variants.csv", "task-costs.csv", "needs.csv"}
+    assert "per_task_counts" not in (tables / "needs.csv").read_text().splitlines()[0].split(",")
+
+
+def test_both_models_are_divided_by_the_need_of_each_real_trace_and_hosts(study):
+    ratios = real_traces.predicted_over_needed(study.test)
+
+    assert len(ratios) == 18
+    assert ratios["current model"].round(6).eq(CURRENT_MODEL_OVER_NEED).all()
+    assert ratios["fitted model"].between(0.9, 1.1).all()
+
+
+def test_the_real_traces_are_drawn_with_a_row_for_the_old_model_and_one_for_the_proposed_model(study):
+    rows = real_traces.render(study).axes[0].get_yticklabels()
+
+    assert [row.get_text() for row in rows] == ["Old model", "Proposed model"]
+
+
+def test_a_trace_and_its_efficient_twin_share_a_mark_and_the_traces_of_the_paper_come_first():
+    marks = real_traces.marks(["made-up", "surf", "marconi"])
+
+    assert list(marks) == ["marconi", "surf", "made-up"] and len(set(marks.values())) == 3
+
+
+def test_a_swarm_keeps_marks_of_the_same_value_apart():
+    offsets = real_traces.swarm(np.array([10.0, 10.0, 10.0, 40.0]), diameter=5.0)
+
+    assert offsets[3] == 0.0 and sorted(offsets[:3]) == [-5.0, 0.0, 5.0]
+
+
+def dispatched(tmp_path, administrator: bool = True) -> HeapStudy:
+    store = Store(tmp_path)
+    write_dispatch(store.directory("web-dispatch-large"), administrator)
+
+    store.directory("syn-test-failures").mkdir()
+    write_csv(alone_frame(), store.directory("syn-test-failures") / "measurements.csv")
+
+    return HeapStudy(store, traces=tmp_path)
+
+
+def test_the_nodes_in_use_are_the_cpus_allocated_in_the_partition_over_those_of_a_node(tmp_path):
+    busy = packing.nodes_in_use(dispatched(tmp_path).store.dispatched("web-dispatch-large"))
+
+    assert list(busy["minute"]) == [0.0, 0.5, 3.0] and list(busy["nodes"]) == [0.0, 1.0, 0.0]
+
+
+def test_a_node_takes_the_runs_that_its_memory_and_its_cores_hold():
+    node = packing.Slot(cores=16, memory_mb=56000.0)
+
+    assert node.runs_without_a_table_that_fit(2192.46) == 16, "the cores are the limit"
+    assert node.runs_without_a_table_that_fit(2640.72) == 15, "the memory is the limit"
+    assert node.runs_without_a_table_that_fit(3918.58) == 11 and node.runs_without_a_table_that_fit(7629.57) == 6
+
+
+def test_the_runs_on_a_node_are_measured_for_the_fitted_model_and_computed_for_the_current_one(tmp_path):
+    sent = dispatched(tmp_path).store.dispatched("web-dispatch-large")
+
+    packed = packing.runs_on_a_node(sent, alone_frame()).set_index("trace")
+
+    assert list(packed.index) == ["surf"], "the runs of borg wrote a table, and a row is of the runs without one"
+    assert packed.loc["surf", ["fitted_low", "fitted_high"]].tolist() == [4, 4], "both runs shared a node with two more"
+    assert packed.loc["surf", ["current_low", "current_high"]].tolist() == [8, 8], "the memory of the node holds eight"
+    assert list(packed["core_limit"]) == [16]
+
+
+def test_the_packing_names_the_two_models_as_the_paper_does(tmp_path):
+    figure = packing.render(dispatched(tmp_path))
+
+    assert [text.get_text() for text in figure.legends[0].get_texts()] == ["Proposed model", "Old model", "Core limit"]
+    assert [row.get_text() for row in figure.axes[1].get_yticklabels()] == ["Academic trace"], "a row is a trace, whatever its table"
+
+
+def test_the_runs_on_a_node_are_not_computed_when_the_server_packed_by_another_rule(tmp_path):
+    sent = dispatched(tmp_path).store.dispatched("web-dispatch-large")
+    with_more_headroom = sent.executions.assign(memory_request_mb=sent.executions["memory_request_mb"] + 100)
+
+    with pytest.raises(ValueError, match="2 of the 2 executions asked for another amount of memory"):
+        packing.runs_on_a_node(replace(sent, executions=with_more_headroom), alone_frame())
+
+
+def test_a_range_of_runs_is_spelled_only_when_it_is_one():
+    assert [packing.spelled(15, 16), packing.spelled(8, 8)] == ["15–16", "8"]
+
+
+def test_one_after_another_the_runs_of_a_dispatch_take_the_time_that_each_took_alone(tmp_path):
+    sent = dispatched(tmp_path).store.dispatched("web-dispatch-large")
+
+    table = total_time.hours(sent, alone_frame())
+
+    assert table.loc["Sequential"].mul(3600).round(6).to_dict() == {"hours": 620.0, "low": 600.0, "high": 640.0}, (
+        "two runs of surf at the mean of its three seeds, and two of borg with a table at its time without one"
+    )
+    assert table.loc["Dispatcher"].mul(3600).round(6).to_dict() == {"hours": 270.0, "low": 270.0, "high": 270.0}
+
+
+def test_the_total_time_is_refused_when_a_run_of_the_dispatch_was_never_measured_alone(tmp_path):
+    sent = dispatched(tmp_path).store.dispatched("web-dispatch-large")
+    surf_alone = alone_frame().query("trace == 'surf'")
+    on_other_hosts = pd.DataFrame([row("borg", hosts=64, tables="NONE")])
+
+    with pytest.raises(ValueError, match="2 of the 4 runs of the dispatch were not measured alone"):
+        total_time.hours(sent, pd.concat([surf_alone, on_other_hosts]))
+
+
+def test_a_duration_is_given_in_hours_and_below_an_hour_in_minutes():
+    assert [total_time.duration(hours) for hours in (36.0, 1.0, 0.78)] == ["36 h", "1 h", "47 min"]
+
+
+def test_the_packing_is_not_drawn_for_a_dispatch_that_could_not_read_the_executions(tmp_path, capsys):
+    dispatched(tmp_path, administrator=False)
+
+    assert cli.main(["figures", "dispatcher/packing", "--results", str(tmp_path)]) == 1
+    assert "packing: not drawn. The executions and the capacity of the platform are written only for an administrator" in (
+        capsys.readouterr().out
+    )
+
+
+def test_the_figures_of_an_experiment_go_to_its_own_directory_of_the_results_root(tmp_path, capsys):
+    dispatched(tmp_path)
+
+    assert cli.main(["figures", "dispatcher", "--results", str(tmp_path)]) == 0
+
+    drawn = sorted(file.name for file in (tmp_path / "figures" / "dispatcher").iterdir())
+    assert drawn == ["packing.pdf", "packing.png", "total-time.pdf", "total-time.png"]
+
+
+def test_a_figure_waits_for_every_part_that_it_reads(tmp_path, capsys):
+    write_dispatch(Store(tmp_path).directory("web-dispatch-large"))
+
+    assert cli.main(["figures", "dispatcher", "--results", str(tmp_path)]) == 0
+
+    said = capsys.readouterr().out
+    assert "packing: skipped, no results of syn-test-failures" in said and "total-time: skipped, no results of syn-test-failures" in said
+    assert not (tmp_path / "figures").exists()
+
+
+def test_without_a_name_the_figures_of_every_experiment_are_drawn_and_those_without_results_are_named(tmp_path, capsys):
+    dispatched(tmp_path)
+
+    assert cli.main(["figures", "--results", str(tmp_path)]) == 0
+
+    said = capsys.readouterr().out
+    assert "terms: skipped, no results of syn-shape, syn-shape-replay" in said
+    assert "real-traces: skipped, no results of" in said and "syn-test-min-memory-replay" in said
+    assert (tmp_path / "figures" / "dispatcher" / "packing.pdf").exists()
+
+
+def test_a_figure_that_was_asked_for_by_name_and_has_no_results_fails(tmp_path, capsys):
+    assert cli.main(["figures", "model-shape/slowdown", "--results", str(tmp_path)]) == 1
+    assert "slowdown: skipped, no results of min-memory" in capsys.readouterr().out
+
+
+def test_a_figure_that_an_experiment_does_not_have_is_refused_with_those_it_has(tmp_path, capsys):
+    assert cli.main(["figures", "dispatcher/terms", "--results", str(tmp_path)]) == 1
+    assert "dispatcher has no figure 'terms'. Its figures are: packing, total-time." in capsys.readouterr().err
+
+
+def test_figures_are_drawn_of_an_experiment_and_not_of_one_of_its_parts(tmp_path, capsys):
+    assert cli.main(["figures", "min-memory", "--results", str(tmp_path)]) == 1
+    assert "There is no experiment 'min-memory'. The experiments are: model-shape, model-evaluation, dispatcher." in (
+        capsys.readouterr().err
+    )
+
+
+def test_a_figure_is_written_in_the_formats_that_were_asked_for(tmp_path):
+    dispatched(tmp_path)
+
+    assert cli.main(["figures", "dispatcher/packing", "--results", str(tmp_path), "--format", "png"]) == 0
+
+    assert sorted(file.name for file in (tmp_path / "figures" / "dispatcher").iterdir()) == ["packing.png"]
+
+
+def test_pgf_is_refused_in_plain_words_on_a_machine_without_latex(tmp_path, monkeypatch, capsys):
+    dispatched(tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda program: None)
+
+    assert cli.main(["figures", "dispatcher/packing", "--results", str(tmp_path), "--format", "pgf"]) == 1
+
+    assert "A PGF figure needs pdflatex" in capsys.readouterr().err
+    assert not (tmp_path / "figures").exists()
+
+
+@pytest.mark.skipif(shutil.which(style.LATEX) is None, reason="PGF needs pdflatex")
+@pytest.mark.parametrize("figure", EVERY_FIGURE, ids=lambda figure: figure.NAME)
+def test_every_figure_is_written_as_pgf_with_its_text_in_the_sans_serif_font_of_the_document(figure, study, tmp_path):
+    assert catalogue.draw([figure], study, tmp_path, formats=["pgf"])
+
+    picture = (tmp_path / f"{figure.NAME}.pgf").read_text()
+    assert "\\begin{pgfpicture}" in picture and "\\sffamily" in picture

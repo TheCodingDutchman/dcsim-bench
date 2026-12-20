@@ -126,6 +126,7 @@ fun runPoint(
                 )
 
             keep(settings.recordings, workspace.recording, measurement.stem)
+            keep(settings.outputTables, workspace.outputDir, measurement.stem)
             publishLog(workspace.log, log, measurement.end)
             return measurement
         } finally {
@@ -146,6 +147,7 @@ data class RunSettings(
     val histogram: Boolean,
     val recordings: Recordings = Recordings.Discard,
     val simulator: Simulator = Simulator.OPENDC3,
+    val outputTables: OutputTables = OutputTables.Discard,
 )
 
 sealed interface Recordings {
@@ -153,6 +155,12 @@ sealed interface Recordings {
 
     /** Copies each run's dump, when the JVM wrote one, to `<dir>/<stem>.jfr`. */
     data class Keep(val dir: Path) : Recordings
+}
+
+sealed interface OutputTables {
+    data object Discard : OutputTables
+
+    data class Keep(val dir: Path) : OutputTables
 }
 
 fun runCommand(
@@ -259,6 +267,22 @@ private fun peakReport(file: Path): PeakMemory =
 
 private fun bytesUnder(dir: Path): Long =
     if (Files.isDirectory(dir)) dir.walk().filter { Files.isRegularFile(it) }.sumOf { Files.size(it) } else 0L
+
+private fun keep(
+    outputTables: OutputTables,
+    written: Path,
+    stem: String,
+) {
+    when (outputTables) {
+        OutputTables.Discard -> {}
+        is OutputTables.Keep ->
+            if (Files.isDirectory(written)) {
+                val kept = outputTables.dir.resolve(stem).toFile()
+                kept.deleteRecursively()
+                written.toFile().copyRecursively(kept)
+            }
+    }
+}
 
 private fun keep(
     recordings: Recordings,
