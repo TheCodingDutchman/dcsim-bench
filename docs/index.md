@@ -1,14 +1,14 @@
-# dcsim-bench
+# DCSim-Bench
 
-dcsim-bench measures how much time and memory an [OpenDC](https://opendc.org) simulation needs.
+DCSim-Bench measures how much time and memory an [OpenDC](https://opendc.org) simulation needs.
 
 You list the workload traces and the values to try for each setting in a file.
-dcsim-bench runs every combination as a simulation of its own and records what that simulation
+DCSim-Bench runs every combination as a simulation of its own and records what that simulation
 cost.
 
 ## What it records
 
-For every simulation, dcsim-bench records:
+For every simulation, DCSim-Bench records:
 
 - how the simulation ended, and how long it took;
 - the CPU time it used, split into simulating, writing output, garbage collection and
@@ -38,11 +38,11 @@ Run
 ## How it works
 
 Each run happens in a Java virtual machine (JVM) of its own.
-Nothing else runs in that JVM, so everything dcsim-bench measures belongs to that one simulation.
-dcsim-bench watches the JVM from the outside and reads the files that the JVM leaves behind.
+Nothing else runs in that JVM, so everything DCSim-Bench measures belongs to that one simulation.
+DCSim-Bench watches the JVM from the outside and reads the files that the JVM leaves behind.
 
 The axes of a grid are independent of each other.
-dcsim-bench combines every value on one axis with every value on the other axes.
+DCSim-Bench combines every value on one axis with every value on the other axes.
 An OpenDC experiment combines its topologies, workloads, policies and failure models in the
 same way.
 The number of points therefore grows fast when you add values.

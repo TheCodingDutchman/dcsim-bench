@@ -1,10 +1,10 @@
 # Grid file
 
-A grid file tells dcsim-bench what to measure.
+A grid file tells DCSim-Bench what to measure.
 It is a JSON file with one list of values for each *axis*.
 An axis is one thing that can differ between two runs, such as the workload, the number of hosts
 or the maximum heap size.
-dcsim-bench measures every combination of the values that you list.
+DCSim-Bench measures every combination of the values that you list.
 
 ## Example
 
@@ -60,11 +60,11 @@ Without failures, the seed changes nothing, and runs with different seeds are re
 
 With the current version of OpenDC, a run with a sample fraction below 1 may not end.
 It can keep spinning on tasks that the sampling drew twice.
-dcsim-bench then stops it at the time limit.
+DCSim-Bench then stops it at the time limit.
 
 ## Points
 
-dcsim-bench turns the grid into *points*.
+DCSim-Bench turns the grid into *points*.
 A point has one value for every axis.
 The grid has one point for every combination of values.
 An OpenDC experiment combines its topologies, workloads, allocation policies and failure models
@@ -97,7 +97,7 @@ fastest.
 ## Workloads and hosts
 
 Each entry of `workloads` describes one workload: a trace, and the way OpenDC loads it.
-An entry with `synthetic` describes traces that dcsim-bench generates, and stands for one workload
+An entry with `synthetic` describes traces that DCSim-Bench generates, and stands for one workload
 per trace.
 
 | Key | Meaning |
@@ -129,7 +129,7 @@ If every workload sets its own `hosts`, you can leave out the `hosts` of the gri
 ### Too few hosts
 
 Any number of hosts is allowed for any workload.
-dcsim-bench does not check that the hosts are enough for the trace.
+DCSim-Bench does not check that the hosts are enough for the trace.
 
 Too few hosts for a trace is a valid point.
 It simulates an under-provisioned datacenter, and this changes what the simulation costs.
@@ -146,7 +146,7 @@ An entry on one of these axes has two keys.
 | `name` | A short name that you choose. It appears in the point names and in the results. |
 | `spec` | The setting itself, written exactly as in an OpenDC experiment file. |
 
-dcsim-bench rejects a spec that contains a key OpenDC does not know.
+DCSim-Bench rejects a spec that contains a key OpenDC does not know.
 
 The examples below list the default entry first and add a second entry.
 
@@ -189,18 +189,18 @@ Both times are text with a unit:
 
 ### A name stands for its spec
 
-dcsim-bench finds the results of a point by the name of the point.
+DCSim-Bench finds the results of a point by the name of the point.
 That name contains the names of the entries, not their specs.
 
 If you change a spec, change its name too.
-Otherwise dcsim-bench takes the old results for results of the new spec, and does not measure
+Otherwise DCSim-Bench takes the old results for results of the new spec, and does not measure
 the point again.
 
 ## The heap
 
 `maxHeapMb` is required.
 Each value is the maximum heap size of a run, in MiB.
-dcsim-bench passes it to the JVM of the run as `-Xmx<value>m`.
+DCSim-Bench passes it to the JVM of the run as `-Xmx<value>m`.
 
 The heap size changes how a run goes:
 
@@ -216,7 +216,7 @@ The figures about the memory that a trace needs use only these runs.
 
 | Key | Meaning | Default |
 |---|---|---|
-| `pointTimeoutMinutes` | The time limit of a run, in minutes. dcsim-bench stops a run that takes longer and records the exit reason `TIMEOUT`. | 30 |
+| `pointTimeoutMinutes` | The time limit of a run, in minutes. DCSim-Bench stops a run that takes longer and records the exit reason `TIMEOUT`. | 30 |
 | `repeats` | The number of runs of each point. | 1 |
 
 ## Point names
@@ -285,20 +285,20 @@ It is then skipped, or it shows only the reference point of each trace.
 A grid with many traces and one value on every other axis still gets the figures that compare
 traces.
 
-## What dcsim-bench checks
+## What DCSim-Bench checks
 
 `plan` and `measure` check the grid file before they do anything else.
-If the file has a problem, dcsim-bench prints it and runs nothing.
+If the file has a problem, DCSim-Bench prints it and runs nothing.
 
-dcsim-bench reads the file first.
-The reading stops at the first of these problems, and dcsim-bench prints only that one:
+DCSim-Bench reads the file first.
+The reading stops at the first of these problems, and DCSim-Bench prints only that one:
 
 - text that is not JSON;
 - an unknown key, also inside a `spec`;
 - a required key that is missing;
 - a value that cannot be read, such as a time in a unit that OpenDC does not know.
 
-If the file can be read, dcsim-bench checks the following rules and prints all the problems
+If the file can be read, DCSim-Bench checks the following rules and prints all the problems
 that it finds at once:
 
 - No list is empty.

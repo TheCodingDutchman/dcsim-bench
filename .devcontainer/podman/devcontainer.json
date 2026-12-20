@@ -2,7 +2,7 @@
 // the repository folder inside the container. Docker rejects the argument, so they are not in ../devcontainer.json.
 // Keep everything else equal to that file.
 {
-    "name": "dcsim-bench (Podman)",
+    "name": "DCSim-Bench (Podman)",
     "build": {
         "dockerfile": "../Dockerfile"
     },

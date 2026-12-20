@@ -62,7 +62,7 @@ For each run it prints how the run ended and how long it took:
 5 row(s) written under build/profiler
 ```
 
-If `build/profiler` holds results of an older version of dcsim-bench, choose a new output
+If `build/profiler` holds results of an older version of DCSim-Bench, choose a new output
 directory.
 [Output files](reference/output.md#results-of-an-older-version) explains why.
 
@@ -81,7 +81,7 @@ stopped.
 
 Most points of the example grid take a few seconds, and a few take about two minutes.
 The whole grid takes roughly a quarter of an hour.
-dcsim-bench stops a run that reaches the time limit of the grid, which is 30 minutes here, and
+DCSim-Bench stops a run that reaches the time limit of the grid, which is 30 minutes here, and
 records it with the exit reason `TIMEOUT`.
 
 The example grid tries three heap sizes.
@@ -124,7 +124,7 @@ uv run dcsim-bench-plots <output directory> <figures directory>
    The column `mem_capacity` of the tasks table holds the memory of each task in MiB.
    Traces made for older versions of OpenDC hold it in kB, so convert those first.
    Otherwise each task asks for about a thousand times its memory, and OpenDC drops every task that fits no host.
-2. Check that dcsim-bench can read the traces:
+2. Check that DCSim-Bench can read the traces:
 
     ```bash
     dcsim-bench inspect <trace directory>...
@@ -140,7 +140,7 @@ uv run dcsim-bench-plots <output directory> <figures directory>
 
 If your traces are not public, keep the traces and their grid file outside this repository.
 
-To measure traces that differ in one property at a time, let dcsim-bench generate them.
+To measure traces that differ in one property at a time, let DCSim-Bench generate them.
 [Synthetic workloads](reference/synthetic.md) shows how.
 
 ## Options of `measure`
@@ -159,7 +159,7 @@ To measure traces that differ in one property at a time, let dcsim-bench generat
 ## Read kept recordings again
 
 While a run is running, its JVM records what it does in a Java Flight Recorder file.
-dcsim-bench derives two kinds of detail files from this file: the ones in `components/` and the
+DCSim-Bench derives two kinds of detail files from this file: the ones in `components/` and the
 ones in `histogram/`.
 If you measured with `--keep-recordings`, you can write these files again without measuring
 again:
@@ -168,4 +168,4 @@ again:
 dcsim-bench recordings build/profiler/recordings --out build/profiler
 ```
 
-This is useful after a change to the way dcsim-bench reads a recording.
+This is useful after a change to the way DCSim-Bench reads a recording.

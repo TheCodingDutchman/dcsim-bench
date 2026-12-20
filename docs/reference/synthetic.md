@@ -3,7 +3,7 @@
 A real trace mixes many properties at once: its number of tasks, its fragments, the length of its
 tasks, how many run at the same time.
 To learn what one property costs, you need traces that differ in that property alone.
-dcsim-bench generates such traces.
+DCSim-Bench generates such traces.
 
 This page shows how to describe them in a grid, what the generated traces look like, and where
 they are written.

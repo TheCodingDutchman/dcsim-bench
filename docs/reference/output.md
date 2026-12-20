@@ -21,7 +21,7 @@ Every file of a run has that name.
 | `recordings/<run>.jfr` | The Java Flight Recorder file of the run. Written only with `--keep-recordings`. |
 | `simulator.txt` | The release of OpenDC that simulated the runs: `OPENDC3` or `OPENDC2`. |
 
-dcsim-bench first writes the row of a run to its own file in `rows/`.
+DCSim-Bench first writes the row of a run to its own file in `rows/`.
 It builds `measurements.csv` from these files each time `measure` ends.
 Because every run has a file of its own, several jobs can write to the same output directory at
 the same time.
@@ -36,12 +36,12 @@ An output directory therefore takes the runs of one release, which `simulator.tx
 
 ### Results of an older version
 
-A row that an older version of dcsim-bench wrote has other columns.
+A row that an older version of DCSim-Bench wrote has other columns.
 `measure` ignores such a row: the row does not count as done, and it is left out of
 `measurements.csv`.
 The plotting tool ignores it too.
 If a directory holds only such rows, the plotting tool stops and says so.
-After you upgrade dcsim-bench, use a new output directory.
+After you upgrade DCSim-Bench, use a new output directory.
 
 The column `seed` is the one exception for the plotting tool.
 A result from before the seed axis has no such column, and the plotting tool reads it as seed 0,
@@ -49,7 +49,7 @@ which every run used then.
 
 ## Columns of `measurements.csv`
 
-A cell is empty when dcsim-bench could not measure the value.
+A cell is empty when DCSim-Bench could not measure the value.
 For example, a run that was stopped at the time limit has no time for the simulation.
 
 Memory sizes are in MiB.
@@ -91,7 +91,7 @@ The spec of an entry is not in the results.
 | `predicted_seconds` | The CPU time that OpenDC predicts for the point, in seconds. |
 
 OpenDC can estimate the cost of a simulation before it runs it.
-dcsim-bench contains a fixed copy of that estimator, so that you can compare its predictions
+DCSim-Bench contains a fixed copy of that estimator, so that you can compare its predictions
 with the measurements.
 For a point with failures or checkpoints, the predicted time includes the surcharge that the
 estimator adds for them.
@@ -115,7 +115,7 @@ estimator adds for them.
 
 | Column | Meaning |
 |---|---|
-| `rss_peak_mb` | The highest resident memory that dcsim-bench saw while the run was running. |
+| `rss_peak_mb` | The highest resident memory that DCSim-Bench saw while the run was running. |
 | `vm_hwm_mb` | The highest resident memory according to the kernel. The run reports it when it exits. |
 | `heap_peak_used_mb` | The highest heap use according to the JVM. The run reports it when it exits. |
 | `heap_after_gc_peak_mb` | The highest heap use directly after a garbage collection. This is the best estimate of the memory that the simulation really needs. |
@@ -145,11 +145,11 @@ The four shares say where these samples fell, and they add up to 1.
 | `exit_reason` | `exit_code` | Meaning |
 |---|---|---|
 | `OK` | 0 | The simulation finished. |
-| `TIMEOUT` | 137 | dcsim-bench stopped the run at the time limit of the grid, `pointTimeoutMinutes`. |
+| `TIMEOUT` | 137 | DCSim-Bench stopped the run at the time limit of the grid, `pointTimeoutMinutes`. |
 | `OOM` | 3 | The run ran out of heap. |
 | `INVALID_SPEC` | 20 | The run could not read its input, or the scenario was not valid. |
 | `SIMULATION_ERROR` | 21 | The simulation failed with an error. A missing trace is one possible cause. |
-| `UNKNOWN` | Any other | The run ended in a way that dcsim-bench does not know. |
+| `UNKNOWN` | Any other | The run ended in a way that DCSim-Bench does not know. |
 
 A run with exit code 0 also gets the reason `UNKNOWN` if it did not report the time of its
 simulation.
@@ -168,7 +168,7 @@ The memory use of the run over time.
 | `kind` | `rss` for resident memory, or `heap_after_gc` for the heap use directly after a garbage collection. |
 | `mb` | The memory, in MiB. |
 
-dcsim-bench reads the resident memory five times per second.
+DCSim-Bench reads the resident memory five times per second.
 
 ### `cpu/`
 
@@ -178,7 +178,7 @@ Threads with the same name are added up.
 | Column | Meaning |
 |---|---|
 | `thread` | The name of the thread, as the kernel reports it. The kernel cuts a name off after 15 characters. |
-| `group` | The group that dcsim-bench puts the thread in: `SIMULATION`, `WRITER`, `GC`, `JIT` or `OTHER`. |
+| `group` | The group that DCSim-Bench puts the thread in: `SIMULATION`, `WRITER`, `GC`, `JIT` or `OTHER`. |
 | `cpu_s` | The CPU time, in seconds. |
 
 The `cpu_` columns of `measurements.csv` are the sums of these groups.

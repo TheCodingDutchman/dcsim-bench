@@ -1,11 +1,11 @@
 [project]
-site_name = "dcsim-bench"
+site_name = "DCSim-Bench"
 site_description = "Measure the time and memory an OpenDC simulation needs"
-site_url = "https://thecodingdutchman.github.io/bench-opendc/"
+site_url = "https://thecodingdutchman.github.io/dcsim-bench/"
 copyright = "Copyright &copy; 2026 AtLarge Research"
 
-repo_url = "https://github.com/TheCodingDutchman/bench-opendc"
-repo_name = "TheCodingDutchman/bench-opendc"
+repo_url = "https://github.com/TheCodingDutchman/dcsim-bench"
+repo_name = "TheCodingDutchman/dcsim-bench"
 
 nav = [
   { "Home" = "index.md" },

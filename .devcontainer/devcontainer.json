@@ -1,5 +1,5 @@
 {
-    "name": "dcsim-bench",
+    "name": "DCSim-Bench",
     "build": {
         "dockerfile": "Dockerfile"
     },

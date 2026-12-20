@@ -27,4 +27,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = "dcsim-bench"
+rootProject.name = "DCSim-Bench"

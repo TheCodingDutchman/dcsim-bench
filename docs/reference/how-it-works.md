@@ -1,7 +1,7 @@
 # How a run is measured
 
 This page describes what `measure` does for each run.
-You do not need it to use dcsim-bench.
+You do not need it to use DCSim-Bench.
 It helps when you want to understand a result in detail or change the code.
 
 The page describes a run on OpenDC 3.

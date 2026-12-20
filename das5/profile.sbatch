@@ -6,7 +6,7 @@
 #SBATCH --output=dcsim-bench-%j.out
 #
 # Measures one point of a grid on one DAS-5 node.
-# The guide is at https://thecodingdutchman.github.io/bench-opendc/das5/.
+# The guide is at https://thecodingdutchman.github.io/dcsim-bench/das5/.
 #
 # Submit this script as a job array: task N measures the N-th point that `dcsim-bench plan` lists.
 # A task whose point already has a result does nothing, so an array can be resubmitted as it is.

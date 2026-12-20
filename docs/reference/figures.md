@@ -73,7 +73,7 @@ traces.
 
 ## Runs that did not finish
 
-Some runs do not finish: dcsim-bench stops a run at the time limit, and a run can fail.
+Some runs do not finish: DCSim-Bench stops a run at the time limit, and a run can fail.
 The figures handle such runs as follows:
 
 - `export`, `topology` and `heap` draw a run that was stopped at the time limit as a hollow

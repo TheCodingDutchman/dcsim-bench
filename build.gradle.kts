@@ -79,7 +79,7 @@ dependencies {
 }
 
 application {
-    applicationName = "dcsim-bench"
+    applicationName = "DCSim-Bench"
     mainClass.set("org.opendc.bench.MainKt")
 }
 

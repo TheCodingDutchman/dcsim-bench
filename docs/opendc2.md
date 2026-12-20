@@ -1,9 +1,9 @@
 # Measure OpenDC 2
 
-dcsim-bench can measure two releases of OpenDC.
+DCSim-Bench can measure two releases of OpenDC.
 
 OpenDC 3
-:   The current release, which dcsim-bench runs through its SDK.
+:   The current release, which DCSim-Bench runs through its SDK.
     Everywhere else in this documentation, OpenDC means this release.
 
 OpenDC 2
@@ -38,7 +38,7 @@ If OpenDC 2 needs more, the search ends without a finished run.
 Give the runs on OpenDC 2 an output directory of their own, such as `build/profiler-opendc2`.
 
 A row does not record which release simulated its run.
-dcsim-bench therefore writes the release to the file `simulator.txt` in the output directory,
+DCSim-Bench therefore writes the release to the file `simulator.txt` in the output directory,
 and an output directory takes the runs of one release only.
 `measure`, `experiments find-min-memory` and `recordings` stop when the directory belongs to the
 other release.
@@ -46,7 +46,7 @@ A directory keeps its release even when no run in it has finished.
 To use such a directory for the other release, delete `simulator.txt`.
 
 An output directory from before this file existed holds rows and no `simulator.txt`.
-dcsim-bench reads it as a directory of OpenDC 3.
+DCSim-Bench reads it as a directory of OpenDC 3.
 If its rows are of runs on OpenDC 2, create `simulator.txt` in it with the content `OPENDC2`.
 
 The plotting tool reads the directory as it reads one of OpenDC 3:
@@ -82,7 +82,7 @@ rsync -a --exclude logs/ $DAS:/var/scratch/$DAS_USER/dcsim-bench/out-opendc2/ bu
 Use the traces that you use for OpenDC 3, with the memory of each task in MiB.
 
 OpenDC 2 reads that memory, the column `mem_capacity`, in kB.
-dcsim-bench therefore gives each run on OpenDC 2 a copy of the tasks table with the memory in
+DCSim-Bench therefore gives each run on OpenDC 2 a copy of the tasks table with the memory in
 kB, so that a task asks both releases for the same memory.
 It writes the copy before it starts the clock of the run.
 For the largest task table that was tried, 2.9 million tasks, the copy took less than 3 seconds.
@@ -93,7 +93,7 @@ fits no host.
 
 ## What a grid may contain
 
-dcsim-bench translates the scenario of each point to an experiment file of OpenDC 2.
+DCSim-Bench translates the scenario of each point to an experiment file of OpenDC 2.
 On two axes it translates only some types of entries:
 
 - on `allocationPolicies`, a scheduler of the type `prefab`;
@@ -161,7 +161,7 @@ dcsim-bench recordings build/profiler-opendc2/recordings --out build/profiler-op
 ## How it works
 
 OpenDC 2 and OpenDC 3 give many of their classes the same names, so one JVM cannot load both.
-A run on OpenDC 2 therefore has a class path of its own: the classes of dcsim-bench and the
+A run on OpenDC 2 therefore has a class path of its own: the classes of DCSim-Bench and the
 libraries of OpenDC 2, without the SDK.
 The installed tool keeps these libraries in `lib-opendc2/`, beside the `lib/` directory of its
 own libraries.

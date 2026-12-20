@@ -41,7 +41,7 @@ The trace paths in `grid.json` are relative to this directory.
 
 ## 1. Build the bundle
 
-In the dcsim-bench checkout on your own machine, run:
+In the DCSim-Bench checkout on your own machine, run:
 
 ```bash
 ./gradlew das5Bundle
@@ -222,7 +222,7 @@ In both cases, resubmit with the option `--exclude=<node>`.
 
 ## 6. Download and plot the results
 
-On your own machine, in the dcsim-bench checkout, run:
+On your own machine, in the DCSim-Bench checkout, run:
 
 ```bash
 rsync -a --exclude logs/ $DAS:/var/scratch/$DAS_USER/dcsim-bench/out/ build/profiler/
