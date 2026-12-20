@@ -76,6 +76,7 @@ class ScenariosTest {
         assertEquals(42, hosts)
         assertEquals(30 * 60_000L, scenario.exportModel.exportInterval.toMsLong())
         assertEquals(listOf(OutputFileSpec.HOST), scenario.exportModel.filesToExport)
+        assertEquals(listOf(OutputFileSpec.SERVICE), point.copy(tables = TableSet.SERVICE_ONLY).scenario().exportModel.filesToExport)
         val workload = scenario.workload as TraceWorkloadSpec
         assertEquals(0.5, workload.sampleFraction)
     }

@@ -39,7 +39,7 @@ import java.nio.file.Path
 
 private val logger = KotlinLogging.logger {}
 
-/** The coarsest tolerance of a search. `RESOLUTION_MB` in `dcsim_bench_plots/search.py` must match it. */
+/** The coarsest tolerance of a search. `SEARCH_RESOLUTION_MB` in `dcsim_lab/results.py` must match it. */
 const val MAX_TOLERANCE_MB = 64
 
 private const val RISE_LIMIT = 1.5
@@ -106,7 +106,7 @@ fun searchIdealMemory(
 
 /**
  * Bisects the smallest heap under which [point] finishes, starting at its [GridPoint.maxHeapMb] and never above twice it.
- * `dcsim_bench_plots/search.py` replays this bisection from the runs, so keep the two in step.
+ * `bisection` in `dcsim_lab/results.py` replays this bisection from the runs, so keep the two in step.
  */
 fun runReqMemProbePoint(
     point: GridPoint,

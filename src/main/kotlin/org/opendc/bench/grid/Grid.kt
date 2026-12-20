@@ -182,6 +182,7 @@ data class GridCheckpoint(
 enum class TableSet(val files: List<OutputFileSpec>) {
     ALL(OutputFileSpec.entries),
     HOST_ONLY(listOf(OutputFileSpec.HOST)),
+    SERVICE_ONLY(listOf(OutputFileSpec.SERVICE)),
     NONE(emptyList()),
 }
 

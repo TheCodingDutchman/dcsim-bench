@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publishes the OpenDC SDK and OpenDC 2 to the container's Maven local, where the build looks for them,
-# and installs the plotting package's Python environment.
+# and installs the Python environment of dcsim-lab.
 # Run it again to publish the latest state of both branches.
 set -euo pipefail
 

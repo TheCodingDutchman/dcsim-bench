@@ -1,0 +1,43 @@
+name: Docker image
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ 'docs/**', '**.md', 'zensical.toml' ]
+  pull_request:
+    paths-ignore: [ 'docs/**', '**.md', 'zensical.toml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the image and measure one run in it
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: dcsim-lab
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: List the experiments
+        run: docker run --rm dcsim-lab experiments
+      - name: Let dcsim-bench check the grids of the synthetic parts
+        run: docker run --rm dcsim-lab plan syn-shape syn-loader syn-live syn-export-memory
+      - name: Measure one run
+        run: |
+          mkdir results
+          docker run --rm -v "$PWD/results:/results" dcsim-lab run syn-loader-replay --max-points 1
+          grep --quiet ',OK,' results/out-syn-loader-replay/measurements.csv

@@ -167,6 +167,18 @@ class PointRunTest {
     }
 
     @Test
+    fun `the tables of a run are kept under its stem when asked`() {
+        val kept = dir.resolve("output")
+        val settings = RunSettings(timeout = Duration.ofSeconds(30), histogram = false, outputTables = OutputTables.Keep(kept))
+
+        val measurement = run(settings = settings)
+
+        val files = Files.walk(kept.resolve("${point.id}-1")).use { paths -> paths.filter { Files.isRegularFile(it) }.toList() }
+        assertEquals(measurement.outputBytes, files.sumOf { Files.size(it) })
+        assertFalse(Files.exists(dir.resolve("work")), "keeping the tables does not keep the workspace")
+    }
+
+    @Test
     fun `a run past its timeout is killed and recorded`() {
         val started = System.nanoTime()
 
